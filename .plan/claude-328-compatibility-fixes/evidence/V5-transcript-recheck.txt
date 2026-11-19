@@ -1,0 +1,14 @@
+✔ prepares replay frames and groups tool results (1.3522ms)
+✔ replays native signed blocks only while the visible projection is unchanged (1.2596ms)
+✔ builds cache-stable native tool declarations and chronological system changes (1.2835ms)
+✔ normalizes tool schemas and builds native generation fields (1.3961ms)
+✔ keeps native replay only for the same model without changing the source history (0.7035ms)
+✔ normalizes foreign tool call ids and drops foreign reasoning before replay (0.6767ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1068.3927

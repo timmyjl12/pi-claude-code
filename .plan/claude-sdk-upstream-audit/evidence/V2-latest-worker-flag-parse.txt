@@ -1,0 +1,15 @@
+args=--system-prompt-file D:\does-not-matter-for-parse --version
+exit_code=0
+2.1.328 (Claude Code)
+args=--max-turns 1 --version
+exit_code=0
+2.1.328 (Claude Code)
+args=--permission-prompts none --version
+exit_code=0
+2.1.328 (Claude Code)
+args=--no-session-persistence --version
+exit_code=0
+2.1.328 (Claude Code)
+args=--setting-sources  --version
+exit_code=0
+2.1.328 (Claude Code)

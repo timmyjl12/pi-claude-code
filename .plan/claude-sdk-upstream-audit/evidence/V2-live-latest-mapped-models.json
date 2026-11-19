@@ -1,0 +1,186 @@
+[
+  {
+    "id": "default",
+    "nativeRoute": "default",
+    "reasoning": true,
+    "supportsDisabledThinking": false,
+    "contextWindow": 1000000,
+    "maxTokens": 128000,
+    "thinkingLevelMap": {
+      "off": null,
+      "minimal": null,
+      "low": "low",
+      "medium": "medium",
+      "high": "high",
+      "xhigh": "xhigh",
+      "max": "max"
+    }
+  },
+  {
+    "id": "claude-opus-5-5",
+    "nativeRoute": "opus",
+    "reasoning": true,
+    "supportsDisabledThinking": false,
+    "contextWindow": 1000000,
+    "maxTokens": 128000,
+    "thinkingLevelMap": {
+      "off": null,
+      "minimal": null,
+      "low": "low",
+      "medium": "medium",
+      "high": "high",
+      "xhigh": "xhigh",
+      "max": "max"
+    }
+  },
+  {
+    "id": "claude-fable-5-2",
+    "nativeRoute": "fable",
+    "reasoning": true,
+    "supportsDisabledThinking": false,
+    "contextWindow": 1000000,
+    "maxTokens": 128000,
+    "thinkingLevelMap": {
+      "off": null,
+      "xhigh": "xhigh",
+      "max": "max"
+    }
+  },
+  {
+    "id": "claude-sonnet-5-5",
+    "nativeRoute": "sonnet",
+    "reasoning": true,
+    "supportsDisabledThinking": false,
+    "contextWindow": 1000000,
+    "maxTokens": 128000,
+    "thinkingLevelMap": {
+      "off": null,
+      "minimal": null,
+      "low": "low",
+      "medium": "medium",
+      "high": "high",
+      "xhigh": "xhigh",
+      "max": "max"
+    }
+  },
+  {
+    "id": "claude-haiku-5-5",
+    "nativeRoute": "haiku",
+    "reasoning": true,
+    "supportsDisabledThinking": false,
+    "contextWindow": 1000000,
+    "maxTokens": 128000,
+    "thinkingLevelMap": {
+      "minimal": null,
+      "low": "low",
+      "medium": "medium",
+      "high": "high",
+      "xhigh": "xhigh",
+      "max": "max"
+    }
+  },
+  {
+    "id": "claude-fable-5-1",
+    "nativeRoute": "claude-fable-5-1",
+    "reasoning": true,
+    "supportsDisabledThinking": false,
+    "contextWindow": 1000000,
+    "maxTokens": 128000,
+    "thinkingLevelMap": {
+      "off": null,
+      "xhigh": "xhigh",
+      "max": "max"
+    }
+  },
+  {
+    "id": "claude-haiku-4-5-20251001",
+    "nativeRoute": "claude-haiku-4-5-20251001",
+    "reasoning": true,
+    "supportsDisabledThinking": true,
+    "contextWindow": 200000,
+    "maxTokens": 64000
+  },
+  {
+    "id": "claude-sonnet-5",
+    "nativeRoute": "claude-sonnet-5",
+    "reasoning": true,
+    "supportsDisabledThinking": true,
+    "contextWindow": 1000000,
+    "maxTokens": 128000,
+    "thinkingLevelMap": {
+      "xhigh": "xhigh",
+      "max": "max"
+    }
+  },
+  {
+    "id": "claude-opus-5",
+    "nativeRoute": "claude-opus-5",
+    "reasoning": true,
+    "supportsDisabledThinking": true,
+    "contextWindow": 1000000,
+    "maxTokens": 128000,
+    "thinkingLevelMap": {
+      "xhigh": "xhigh",
+      "max": "max"
+    }
+  },
+  {
+    "id": "claude-fable-5",
+    "nativeRoute": "claude-fable-5",
+    "reasoning": true,
+    "supportsDisabledThinking": false,
+    "contextWindow": 1000000,
+    "maxTokens": 128000,
+    "thinkingLevelMap": {
+      "off": null,
+      "xhigh": "xhigh",
+      "max": "max"
+    }
+  },
+  {
+    "id": "claude-opus-4-8",
+    "nativeRoute": "claude-opus-4-8",
+    "reasoning": true,
+    "supportsDisabledThinking": true,
+    "contextWindow": 1000000,
+    "maxTokens": 128000,
+    "thinkingLevelMap": {
+      "xhigh": "xhigh",
+      "max": "max"
+    }
+  },
+  {
+    "id": "claude-opus-4-7",
+    "nativeRoute": "claude-opus-4-7",
+    "reasoning": true,
+    "supportsDisabledThinking": true,
+    "contextWindow": 1000000,
+    "maxTokens": 128000,
+    "thinkingLevelMap": {
+      "xhigh": "xhigh",
+      "max": "max"
+    }
+  },
+  {
+    "id": "claude-opus-4-6",
+    "nativeRoute": "claude-opus-4-6",
+    "reasoning": true,
+    "supportsDisabledThinking": true,
+    "contextWindow": 1000000,
+    "maxTokens": 128000,
+    "thinkingLevelMap": {
+      "max": "max"
+    }
+  },
+  {
+    "id": "claude-sonnet-4-6",
+    "nativeRoute": "claude-sonnet-4-6",
+    "reasoning": true,
+    "supportsDisabledThinking": true,
+    "contextWindow": 1000000,
+    "maxTokens": 128000,
+    "thinkingLevelMap": {
+      "max": "max"
+    }
+  }
+]

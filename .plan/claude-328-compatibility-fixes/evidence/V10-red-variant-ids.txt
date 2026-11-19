@@ -1,0 +1,68 @@
+✔ fallback catalog matches Claude Code's selectable model families (1.0404ms)
+✖ maps discovered aliases to stable canonical Pi model ids (0.6832ms)
+✔ a point release missing from Pi's catalog inherits its predecessor's limits (0.3367ms)
+✔ explicit model routes do not depend on discovery order (0.3093ms)
+✔ live thinking capabilities constrain Pi's selectable levels (0.1437ms)
+✔ alias-only discovery and retargeting keep exact model IDs stable (0.1051ms)
+✔ effort cannot expose levels without adaptive thinking (0.0761ms)
+✔ selector and request use the same normalized effort allowlist (0.1023ms)
+✖ default and context-variant routes stay stable in either discovery order (0.2242ms)
+✔ Claude Code's supportsThinkingOff overrides the catalog's guess (0.1831ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 8
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 411.0937
+
+✖ failing tests:
+
+test at tests\model-catalog.test.ts:45:23
+✖ maps discovered aliases to stable canonical Pi model ids (0.6832ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + 'claude-opus-5-5'
+  - 'claude-opus-5-5[1m]'
+                    ^
+
+      at TestContext.<anonymous> (file:///D:/dev_docs/ai/pi/extensions/pi-claude-code/tests/model-catalog.test.ts:55:19)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'claude-opus-5-5',
+    expected: 'claude-opus-5-5[1m]',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\model-catalog.test.ts:217:23
+✖ default and context-variant routes stay stable in either discovery order (0.2242ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + 'claude-context-1'
+  - 'claude-context-1[1m]'
+                     ^
+
+      at TestContext.<anonymous> (file:///D:/dev_docs/ai/pi/extensions/pi-claude-code/tests/model-catalog.test.ts:227:19)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'claude-context-1',
+    expected: 'claude-context-1[1m]',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

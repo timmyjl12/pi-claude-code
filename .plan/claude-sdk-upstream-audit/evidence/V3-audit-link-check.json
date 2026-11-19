@@ -1,0 +1,8 @@
+{
+  "local_link_count": 13,
+  "missing": [],
+  "has_upstream_verdict": true,
+  "has_cut_stream_finding": true,
+  "has_fallback_finding": true,
+  "has_no_sdk_dependency_verdict": true
+}

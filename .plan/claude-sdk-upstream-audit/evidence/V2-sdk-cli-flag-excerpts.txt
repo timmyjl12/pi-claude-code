@@ -1,0 +1,99 @@
+### --output-format
+
+matches=1
+
+insViaInitialize:X,sandbox:te}=this.options,{allowedTools:ge=[]}=this.options;if(P!==void 0){let xe=P==="all"?["Skill"]:P.map((en)=>`Skill(${Nnt(en)})`),Ye=new Set(ge);ge=[...ge,...xe.filter((en)=>!Ye.has(en))]}let ne=["--output-format","stream-json","--verbose","--input-format","stream-json"];if(d){switch(d.type){case"enabled":if(d.budgetTokens===void 0)ne.push("--thinking=adaptive");else ne.push(et("--max-thinking-tokens",d.budgetTokens));break;case"disabled":ne.push("--thinking=disabled"
+
+### --input-format
+
+matches=1
+
+{allowedTools:ge=[]}=this.options;if(P!==void 0){let xe=P==="all"?["Skill"]:P.map((en)=>`Skill(${Nnt(en)})`),Ye=new Set(ge);ge=[...ge,...xe.filter((en)=>!Ye.has(en))]}let ne=["--output-format","stream-json","--verbose","--input-format","stream-json"];if(d){switch(d.type){case"enabled":if(d.budgetTokens===void 0)ne.push("--thinking=adaptive");else ne.push(et("--max-thinking-tokens",d.budgetTokens));break;case"disabled":ne.push("--thinking=disabled");break;case"adaptive":ne.push("--thinking=
+
+### --include-partial-messages
+
+matches=1
+
+model cannot be the same as the main model. Please specify a different model for fallbackModel option.");ne.push(et("--fallback-model",y))}if(this.options.includeHookEvents)ne.push("--include-hook-events");if(M)ne.push("--include-partial-messages");if(this.options.sessionMirror)ne.push("--session-mirror");if(t!==void 0)ne.push(et("--project-config-root",t));for(let xe of e)ne.push(et("--add-dir",xe));if(X||this.options.managedSettingsViaInitialize||this.options.settingsViaInitialize||this.options.disa
+
+### --replay-user-messages
+
+matches=0
+
+### --no-file-mentions
+
+matches=0
+
+### --permission-prompt-tool
+
+matches=3
+
+laude's questions and plan mode's tools are not offered to the model, and an MCP server's request for input is cancelled unless an Elicitation hook answers it. An app or script that answers prompts through canUseTool or --permission-prompt-tool is not asked either: answer from a PermissionRequest hook instead. Read from user settings, --settings and managed settings; project and local settings are ignored, and true in any of those sources wins."),additionalDirectories:D(h()).optional().describe("Add
+
+e&&!this.options.spawnClaudeCodeProcess){let xe=xq();if(xe)ne.push(et("--debug-file",xe))}if(I){if(b)throw Error("canUseTool callback cannot be used with permissionPromptToolName. Please use one or the other.");ne.push("--permission-prompt-tool=stdio")}else if(b)ne.push(et("--permission-prompt-tool",b));if(C)ne.push(et("--permission-prompts",C));if(A)ne.push("--continue");if(x)ne.push(et("--resume",x));if(this.options.channels&&this.options.channels.length>0)for(let xe of this.options.channels)ne.pu
+
+(xe)ne.push(et("--debug-file",xe))}if(I){if(b)throw Error("canUseTool callback cannot be used with permissionPromptToolName. Please use one or the other.");ne.push("--permission-prompt-tool=stdio")}else if(b)ne.push(et("--permission-prompt-tool",b));if(C)ne.push(et("--permission-prompts",C));if(A)ne.push("--continue");if(x)ne.push(et("--resume",x));if(this.options.channels&&this.options.channels.length>0)for(let xe of this.options.channels)ne.push(et("--channels",xe));if(ge.length>0)ne.push(et("--al
+
+### --strict-mcp-config
+
+matches=1
+
+ ne.push("--tools=default");if(O&&Object.keys(O).length>0&&!this.options.mcpServersViaInitialize)ne.push(...VE("--mcp-config",le({mcpServers:O})));if(w!==void 0)ne.push(et("--setting-sources",w.join(",")));if(T)ne.push("--strict-mcp-config");if(_)ne.push(et("--permission-mode",_));if(E)ne.push("--allow-dangerously-skip-permissions");if(y){if(g&&y===g)throw Error("Fallback model cannot be the same as the main model. Please specify a different model for fallbackModel option.");ne.push(et("--fallb
+
+### --setting-sources
+
+matches=1
+
+rray(q))ne.push(et("--tools",q.join(",")));else ne.push("--tools=default");if(O&&Object.keys(O).length>0&&!this.options.mcpServersViaInitialize)ne.push(...VE("--mcp-config",le({mcpServers:O})));if(w!==void 0)ne.push(et("--setting-sources",w.join(",")));if(T)ne.push("--strict-mcp-config");if(_)ne.push(et("--permission-mode",_));if(E)ne.push("--allow-dangerously-skip-permissions");if(y){if(g&&y===g)throw Error("Fallback model cannot be the same as the main model. Please specify a different mode
+
+### --thinking-display
+
+matches=1
+
+tive");else ne.push(et("--max-thinking-tokens",d.budgetTokens));break;case"disabled":ne.push("--thinking=disabled");break;case"adaptive":ne.push("--thinking=adaptive");break}if(d.type!=="disabled"&&d.display)ne.push(et("--thinking-display",d.display))}if(this.options.effort)ne.push(et("--effort",this.options.effort));if(p)ne.push(et("--max-turns",p));if(f!==void 0)ne.push(et("--max-budget-usd",f));if(m)ne.push(et("--task-budget",m.total));if(g)ne.push(et("--model",g));if(n)ne.push(et("--agent"
+
+### --effort
+
+matches=2
+
+"xhigh"]).optional().catch(void 0).describe("Persisted effort level for supported models."),maxEffortLevel:()=>j(Hf).optional().catch(void 0).describe("Maximum effort level. Anything above it (an /effort or /model pick, --effort, CLAUDE_CODE_EFFORT_LEVEL, a model default) is clamped to it, on every provider including Bedrock, Vertex and Foundry. Combines with an organization's per-model effort cap by taking the lower of the two; across settings files the lowest value wins, and modelS
+
+ak;case"disabled":ne.push("--thinking=disabled");break;case"adaptive":ne.push("--thinking=adaptive");break}if(d.type!=="disabled"&&d.display)ne.push(et("--thinking-display",d.display))}if(this.options.effort)ne.push(et("--effort",this.options.effort));if(p)ne.push(et("--max-turns",p));if(f!==void 0)ne.push(et("--max-budget-usd",f));if(m)ne.push(et("--task-budget",m.total));if(g)ne.push(et("--model",g));if(n)ne.push(et("--agent",n));if(r&&r.length>0)ne.push(et("--betas",r.join(",")));
+
+### --betas
+
+matches=1
+
+fort));if(p)ne.push(et("--max-turns",p));if(f!==void 0)ne.push(et("--max-budget-usd",f));if(m)ne.push(et("--task-budget",m.total));if(g)ne.push(et("--model",g));if(n)ne.push(et("--agent",n));if(r&&r.length>0)ne.push(et("--betas",r.join(",")));if(S)ne.push(et("--json-schema",le(S)));if(this.options.debugFile)ne.push(et("--debug-file",this.options.debugFile));else if(this.options.debug)ne.push("--debug");if(!this.options.debugFile&&!this.options.spawnClaudeCodeProcess){let xe=xq();if(
+
+### --fallback-model
+
+matches=2
+
+fallbackModel:()=>D(h()).optional().describe('Fallback model(s) tried in order when the primary model is overloaded or unavailable. Each element accepts a model name or alias; "default" expands to the default model. CLI --fallback-model takes precedence.'),availableModels:()=>D(h()).optional().describe('Allowlist of models that users can select. Accepts family aliases ("opus" allows any opus version), version prefixes ("opus-4-5" allows that version and any model ID that extends it, so "clau
+
+mode",_));if(E)ne.push("--allow-dangerously-skip-permissions");if(y){if(g&&y===g)throw Error("Fallback model cannot be the same as the main model. Please specify a different model for fallbackModel option.");ne.push(et("--fallback-model",y))}if(this.options.includeHookEvents)ne.push("--include-hook-events");if(M)ne.push("--include-partial-messages");if(this.options.sessionMirror)ne.push("--session-mirror");if(t!==void 0)ne.push(et("--project-config-root",t));for(let xe of e)ne.push(et("--add
+
+### --fork-session
+
+matches=1
+
+for(let xe of H)if(xe.type==="local")ne.push(xe.skipMcpDiscovery?et("--plugin-dir-no-mcp",xe.path):et("--plugin-dir",xe.path));else throw Error(`Unsupported plugin type: ${xe.type}`);if(this.options.forkSession)ne.push("--fork-session");if(this.options.resumeSessionAt)ne.push(et("--resume-session-at",this.options.resumeSessionAt));if(this.options.resumeDropsTurn!==void 0)ne.push(et("--resume-drops-turn",this.options.resumeDropsTurn));if(this.options.sessionId)ne.push(et("--session-id",this
+
+### --resume-session-at
+
+matches=1
+
+ery?et("--plugin-dir-no-mcp",xe.path):et("--plugin-dir",xe.path));else throw Error(`Unsupported plugin type: ${xe.type}`);if(this.options.forkSession)ne.push("--fork-session");if(this.options.resumeSessionAt)ne.push(et("--resume-session-at",this.options.resumeSessionAt));if(this.options.resumeDropsTurn!==void 0)ne.push(et("--resume-drops-turn",this.options.resumeDropsTurn));if(this.options.sessionId)ne.push(et("--session-id",this.options.sessionId));if(this.options.persistSession===!1)ne.push("
+
+### --mcp-config
+
+matches=4
+
+p.json"),disableClaudeAiConnectors:()=>v().optional().describe("When true in any settings source, claude.ai MCP cloud connectors are not auto-fetched or connected, and a claudeai-proxy server passed explicitly (e.g. via --mcp-config or the SDK mcpServers option) does not connect either. Where a managed or served source sets it, the connectors that the desktop app's Code tab hands to a session do not connect either, from the app version that shows them as turned off. Any-source-true wins:
+
+op supplies and locks the session's MCP servers itself.`),allowedMcpServers:()=>Rr(()=>D(lE())).describe("Enterprise allowlist of the MCP servers users may use. Governs servers users add (user, project and local config, --mcp-config, agent frontmatter, plugins, claude.ai connectors); servers the organization itself delivers (managedMcpServers, and managed-mcp.json entries with no ${VAR} in their command, args, url or header values) are allowed without being listed; a managed-mcp.json ent
+
+ sources disabled too. Only honored from managed settings."),...!1,disableSideloadFlags:()=>v().optional().describe("When true (and set in managed settings), rejects the --plugin-dir, --plugin-url, --agents, and non-sdk --mcp-config CLI flags at startup. Closes the CLI-flag bypass of strictKnownMarketplaces. Pair with allowedMcpServers for per-server MCP control; this setting does not gate other MCP entry points (SDK setMcpServers, claude mcp add, .mcp.json). Also blocks surfaces that sp
+
+("--disallowedTools",F.join(",")));if(q!==void 0)if(Array.isArray(q))ne.push(et("--tools",q.join(",")));else ne.push("--tools=default");if(O&&Object.keys(O).length>0&&!this.options.mcpServersViaInitialize)ne.push(...VE("--mcp-config",le({mcpServers:O})));if(w!==void 0)ne.push(et("--setting-sources",w.join(",")));if(T)ne.push("--strict-mcp-config");if(_)ne.push(et("--permission-mode",_));if(E)ne.push("--allow-dangerously-skip-permissions");if(y){if(g&&y===g)throw Error("Fallback model can

@@ -1,0 +1,31 @@
+diff --git a/package-lock.json b/package-lock.json
+index 43b1022..18b37d0 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "@timmyjl12/pi-claude-code",
+-  "version": "0.1.1",
++  "version": "0.1.2",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "@timmyjl12/pi-claude-code",
+-      "version": "0.1.1",
++      "version": "0.1.2",
+       "license": "MIT",
+       "devDependencies": {
+         "@earendil-works/pi-ai": "^1.5.2",
+diff --git a/package.json b/package.json
+index 8a5a2fa..dc0eb54 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "@timmyjl12/pi-claude-code",
+-  "version": "0.1.1",
++  "version": "0.1.2",
+   "description": "Experimental pi provider for Claude Pro/Max subscriptions through Claude Code",
+   "type": "module",
+   "license": "MIT",

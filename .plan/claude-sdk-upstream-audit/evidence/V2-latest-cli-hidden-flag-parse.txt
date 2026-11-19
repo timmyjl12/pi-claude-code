@@ -1,0 +1,24 @@
+args=--no-file-mentions --version
+exit_code=0
+2.1.328 (Claude Code)
+args=--disable-slash-commands --version
+exit_code=0
+2.1.328 (Claude Code)
+args=--replay-user-messages --version
+exit_code=0
+2.1.328 (Claude Code)
+args=--permission-prompt-tool=stdio --version
+exit_code=0
+2.1.328 (Claude Code)
+args=--thinking-display summarized --version
+exit_code=0
+2.1.328 (Claude Code)
+args=--max-thinking-tokens 1024 --version
+exit_code=0
+2.1.328 (Claude Code)
+args=--effort xhigh --version
+exit_code=0
+2.1.328 (Claude Code)
+args=--effort max --version
+exit_code=0
+2.1.328 (Claude Code)

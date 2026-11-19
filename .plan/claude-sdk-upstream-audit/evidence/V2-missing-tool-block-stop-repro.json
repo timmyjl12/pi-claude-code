@@ -1,0 +1,11 @@
+{
+  "eventTypes": [
+    "start",
+    "toolcall_start",
+    "done"
+  ],
+  "toolcallEndCount": 0,
+  "stopReason": "toolUse",
+  "relayCaptureComplete": true,
+  "reproducedZeroDeltaOpenToolGap": true
+}

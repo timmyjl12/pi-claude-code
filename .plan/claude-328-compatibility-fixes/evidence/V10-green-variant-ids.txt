@@ -1,0 +1,18 @@
+✔ fallback catalog matches Claude Code's selectable model families (0.9784ms)
+✔ maps discovered aliases to stable canonical Pi model ids (0.4709ms)
+✔ a point release missing from Pi's catalog inherits its predecessor's limits (0.2724ms)
+✔ explicit model routes do not depend on discovery order (0.0981ms)
+✔ live thinking capabilities constrain Pi's selectable levels (0.1377ms)
+✔ alias-only discovery and retargeting keep exact model IDs stable (0.0851ms)
+✔ effort cannot expose levels without adaptive thinking (0.088ms)
+✔ selector and request use the same normalized effort allowlist (0.1129ms)
+✔ default and context-variant routes stay stable in either discovery order (0.1386ms)
+✔ Claude Code's supportsThinkingOff overrides the catalog's guess (0.1287ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 419.4433

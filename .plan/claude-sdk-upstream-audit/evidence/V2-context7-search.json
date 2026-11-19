@@ -1,0 +1,78 @@
+{
+  "results": [
+    {
+      "id": "/websites/code_claude_en_agent-sdk",
+      "title": "Claude Agent SDK",
+      "description": "The Claude Agent SDK is a powerful development library in Python and TypeScript that allows developers to build production-ready AI agents using the Claude Code agent loop, tool execution, and context management.",
+      "branch": "_contextdev_",
+      "lastUpdateDate": "2026-10-28T22:52:51.79Z",
+      "state": "finalized",
+      "totalTokens": 377207,
+      "totalSnippets": 2516,
+      "stars": -1,
+      "trustScore": 10,
+      "benchmarkScore": 71.66,
+      "versions": []
+    },
+    {
+      "id": "/anthropics/anthropic-sdk-typescript",
+      "title": "Anthropic SDK TypeScript",
+      "description": "A TypeScript library providing convenient access to the Anthropic REST API for server-side applications, supporting streaming responses, message batches, and tool use.",
+      "branch": "main",
+      "lastUpdateDate": "2026-11-17T12:30:21.537Z",
+      "state": "finalized",
+      "totalTokens": 704668,
+      "totalSnippets": 1943,
+      "stars": 960,
+      "trustScore": 9.5,
+      "benchmarkScore": 67.34,
+      "versions": [
+        "sdk-v0.125.0",
+        "sdk-v1.2.0"
+      ]
+    },
+    {
+      "id": "/nothflare/claude-agent-sdk-docs",
+      "title": "Claude Agent SDK",
+      "description": "The Claude Agent SDK is a software development kit that provides tools and resources for building and integrating agents with Anthropic's Claude AI.",
+      "branch": "main",
+      "lastUpdateDate": "2026-11-11T23:59:39.081Z",
+      "state": "finalized",
+      "totalTokens": 131687,
+      "totalSnippets": 1048,
+      "stars": 1,
+      "trustScore": 5.2,
+      "benchmarkScore": 78.06,
+      "versions": []
+    },
+    {
+      "id": "/anthropics/claude-agent-sdk-demos",
+      "title": "Claude Agent SDK Demos",
+      "description": "A collection of demonstration applications showcasing different ways to build AI-powered applications using the Claude Agent SDK.",
+      "branch": "main",
+      "lastUpdateDate": "2026-10-15T12:23:55.569Z",
+      "state": "finalized",
+      "totalTokens": 61639,
+      "totalSnippets": 461,
+      "stars": 1584,
+      "trustScore": 9.5,
+      "benchmarkScore": 70.38,
+      "versions": []
+    },
+    {
+      "id": "/websites/deepwiki_anthropics_claude-agent-sdk-python",
+      "title": "Claude Agent SDK (DeepWiki)",
+      "description": "Claude Agent SDK is a Python library that lets application code programmatically drive a Claude agent session by managing the bundled Claude Code CLI subprocess.",
+      "branch": "_contextdev_",
+      "lastUpdateDate": "2026-10-23T22:14:08.001Z",
+      "state": "finalized",
+      "totalTokens": 67670,
+      "totalSnippets": 564,
+      "stars": -1,
+      "trustScore": 9,
+      "benchmarkScore": 55.25,
+      "versions": []
+    }
+  ],
+  "searchFilterApplied": false
+}

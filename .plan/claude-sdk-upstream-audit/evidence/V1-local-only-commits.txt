@@ -1,0 +1,9 @@
+f7f46d1 2026-11-12 21:24:08 -0500 Release 0.1.1
+99acddd 2026-11-10 11:58:40 -0500 fix: run cache-warming replays on a one-shot process so the session's Claude process is kept; test against pi 1.5.2
+0ad5ed6 2026-11-09 16:13:16 -0500 fix: stop Claude Code children from overwriting Pi's terminal title
+8d26edd 2026-11-09 16:13:16 -0500 fix: omit the thinking field for models that support neither mode
+063b3a3 2026-11-09 16:13:08 -0500 fix: map Fable 5.2 from its predecessor's catalog entry
+a89ea42 2026-11-08 10:39:42 -0500 chore: mark the fixed apiKey placeholder for the publish secrets scan
+9239631 2026-11-08 10:29:49 -0500 chore: publish as @timmyjl12/pi-claude-code (package metadata, npm install instructions)
+55f12d3 2026-11-08 10:13:52 -0500 fix: shared status/model probes, bounded process and relay lifecycle
+4d213d0 2026-11-08 10:13:28 -0500 test: run the suite on Node 26 and on Windows

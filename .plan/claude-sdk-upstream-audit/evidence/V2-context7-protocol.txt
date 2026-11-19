@@ -1,0 +1,279 @@
+### CanUseTool
+
+Source: https://code.claude.com/docs/en/agent-sdk/typescript
+
+Custom permission function type for controlling tool usage. It is invoked only when the permission evaluation flow resolves to a prompt; tool calls already approved by allowedTools, settings allow rules, or permission modes never invoke it. The callback normally resolves the request by returning a PermissionResult, or returns null only when the application has already sent the control_response over its own channel.
+
+```APIDOC
+## CanUseTool
+
+### Description
+Custom permission function type for controlling tool usage. The function is the SDK replacement for the interactive permission prompt: it's invoked only when the permission evaluation flow resolves to a prompt. Tool calls already approved by an `allowedTools` entry, a settings allow rule, or the permission mode, such as `acceptEdits` or `bypassPermissions`, never invoke it. To gate every tool call, use a `PreToolUse` hook instead.
+
+### Method
+`CanUseTool`
+
+### Signature
+```typescript
+type CanUseTool = (
+  toolName: string,
+  input: Record<string, unknown>,
+  options: {
+    signal: AbortSignal;
+    suggestions?: PermissionUpdate[];
+    blockedPath?: string;
+    mcpServer?: { name: string; source: string };
+    decisionReason?: string;
+    defaultToNo?: boolean;
+    suppressAlwaysAllowRule?: boolean;
+    toolUseID: string;
+    agentID?: string;
+    requestId: string;
+  }
+) => Promise<PermissionResult | null>;
+```
+
+### Parameters
+#### Function Parameters
+- **toolName** (string) - Required - The name of the tool being called.
+- **input** (Record<string, unknown>) - Required - The input provided to the tool.
+- **options** (object) - Required - Additional options for the permission request.
+
+#### Options Fields
+- **signal** (AbortSignal) - Required - Signaled if the operation should be aborted.
+- **suggestions** (PermissionUpdate[]) - Optional - Suggested permission updates so the user is not prompted again for this tool. Bash prompts include a suggestion with the `localSettings` destination, so returning it in `updatedPermissions` writes the rule to `.claude/settings.local.json` and persists across sessions.
+- **blockedPath** (string) - Optional - The file path that triggered the permission request, if applicable.
+- **mcpServer** ({ name: string; source: string }) - Optional - For an `mcp__*` tool, the MCP server that serves it and where that server's definition came from, with the fields of `McpServerProvenance`. Absent for other tools. Requires Agent SDK v0.3.274 or later.
+- **decisionReason** (string) - Optional - Explains why this permission request was triggered.
+- **defaultToNo** (boolean) - Optional - When `true`, a single stray keystroke must not approve this request: open your prompt on its decline option, don't pre-select approve, and offer no one-key approve shortcut. Requires Agent SDK v0.3.268 or later.
+- **suppressAlwaysAllowRule** (boolean) - Optional - When `true`, don't offer a persistent always-allow choice for this request. Requires Agent SDK v0.3.268 or later.
+- **toolUseID** (string) - Required - Unique identifier for this specific tool call within the assistant message.
+- **agentID** (string) - Optional - If running within a sub-agent, the sub-agent's ID.
+- **requestId** (string) - Required - The `control_request` envelope's `request_id`. A `control_response` your application sends outside the SDK, such as a signed HTTP POST, must echo this value so the Claude Code process can match the reply to the request. Requires Claude Code v2.1.199 or later.
+
+### Return Value
+Returns a `Promise<PermissionResult | null>`. The callback normally resolves the request by returning a `PermissionResult`, which the SDK writes back over its transport as the `control_response`. Return `null` only when your application has already sent the `control_response` for this request over its own channel, echoing `requestId`; the SDK then skips writing the response to its transport. Returning `null` in any other case leaves the tool call blocked indefinitely, because no `control_response` is ever sent and permission prompts don't time out. The `null` return value requires Claude Code v2.1.199 or later.
+```
+
+--------------------------------
+
+### Define SDKMessage union type of all query messages
+
+Source: https://code.claude.com/docs/en/agent-sdk/typescript
+
+Union type of all possible messages returned by the query. Control-request progress and model refusal messages all use `type: "system"`, so distinguish them by their `subtype`.
+
+```typescript
+type SDKMessage =
+  | SDKAssistantMessage
+  | SDKUserMessage
+  | SDKUserMessageReplay
+  | SDKResultMessage
+  | SDKSystemMessage
+  | SDKPartialAssistantMessage
+  | SDKCompactBoundaryMessage
+  | SDKStatusMessage
+  | SDKLocalCommandOutputMessage
+  | SDKHookStartedMessage
+  | SDKHookProgressMessage
+  | SDKHookResponseMessage
+  | SDKPluginInstallMessage
+  | SDKToolProgressMessage
+  | SDKAuthStatusMessage
+  | SDKTaskNotificationMessage
+  | SDKTaskStartedMessage
+  | SDKTaskProgressMessage
+  | SDKTaskUpdatedMessage
+  | SDKBackgroundTasksChangedMessage
+  | SDKThinkingTokensMessage
+  | SDKSessionStateChangedMessage
+  | SDKWorkerShuttingDownMessage
+  | SDKCommandsChangedMessage
+  | SDKNotificationMessage
+  | SDKFilesPersistedEvent
+  | SDKToolUseSummaryMessage
+  | SDKMemoryRecallMessage
+  | SDKRateLimitEvent
+  | SDKElicitationCompleteMessage
+  | SDKPermissionDeniedMessage
+  | SDKPromptSuggestionMessage
+  | SDKAPIRetryMessage
+  | SDKControlRequestProgressMessage
+  | SDKModelRefusalFallbackMessage
+  | SDKModelRefusalNoFallbackMessage
+  | SDKMirrorErrorMessage
+  | SDKInformationalMessage
+  | SDKConversationResetMessage;
+```
+
+--------------------------------
+
+### Enable checkpointing, capture checkpoint UUID, and rewind files in TypeScript
+
+Source: https://code.claude.com/docs/en/agent-sdk/file-checkpointing
+
+Enables file checkpointing with `enableFileCheckpointing: true` and `extraArgs: { "replay-user-messages": null }` so checkpoint UUIDs appear in the response stream. Captures the checkpoint UUID from the first user message and the session ID, then resumes the session with an empty prompt and calls `rewindFiles()` to restore files. A single-shot `query()` throws after yielding an error result; if the failure was an error result, the IDs were already captured.
+
+```typescript
+import { query } from "@anthropic-ai/claude-agent-sdk";
+
+async function main() {
+  // Step 1: Enable checkpointing
+  const opts = {
+    enableFileCheckpointing: true,
+    permissionMode: "acceptEdits" as const, // Auto-accept file edits without prompting
+    extraArgs: { "replay-user-messages": null } // Required to receive checkpoint UUIDs in the response stream
+  };
+
+  const response = query({
+    prompt: "Refactor the authentication module",
+    options: opts
+  });
+
+  let checkpointId: string | undefined;
+  let sessionId: string | undefined;
+
+  // Step 2: Capture checkpoint UUID from the first user message
+  try {
+    for await (const message of response) {
+      if (message.type === "user" && message.uuid && !checkpointId) {
+        checkpointId = message.uuid;
+      }
+      if ("session_id" in message && !sessionId) {
+        sessionId = message.session_id;
+      }
+    }
+  } catch (error) {
+    // A single-shot query() throws after yielding an error result. If the
+    // failure was an error result, sessionId and checkpointId were already
+    // captured by the loop above; connection or process failures yield no
+    // result message.
+    console.error(`Session ended with an error: ${error}`);
+  }
+
+  // Step 3: Later, rewind by resuming the session with an empty prompt
+  if (checkpointId && sessionId) {
+    const rewindQuery = query({
+      prompt: "", // Empty prompt to open the connection
+      options: { ...opts, resume: sessionId }
+    });
+
+    for await (const msg of rewindQuery) {
+      await rewindQuery.rewindFiles(checkpointId);
+      break;
+    }
+    console.log(`Rewound to checkpoint: ${checkpointId}`);
+  }
+}
+
+main();
+```
+
+--------------------------------
+
+### Run agent with file checkpointing and rewind changes in TypeScript
+
+Source: https://code.claude.com/docs/en/agent-sdk/file-checkpointing
+
+Enables checkpointing with enableFileCheckpointing, acceptEdits permission mode, and the replay-user-messages extra arg to capture user message UUIDs. Captures the first user message UUID as the restore point and the session ID, then resumes the session with an empty prompt and calls rewindFiles to restore files.
+
+```typescript
+import { query } from "@anthropic-ai/claude-agent-sdk";
+import * as readline from "readline";
+
+async function main() {
+  // Configure the SDK with checkpointing enabled
+  // - enableFileCheckpointing: Track file changes for rewinding
+  // - permissionMode: Auto-accept file edits without prompting
+  // - extraArgs: Required to receive user message UUIDs in the stream
+  const opts = {
+    enableFileCheckpointing: true,
+    permissionMode: "acceptEdits" as const,
+    extraArgs: { "replay-user-messages": null }
+  };
+
+  let sessionId: string | undefined; // Store the session ID for resuming
+  let checkpointId: string | undefined; // Store the user message UUID for rewinding
+
+  console.log("Running agent to add doc comments to utils.ts...\n");
+
+  // Run the agent and capture checkpoint data from the response stream
+  const response = query({
+    prompt: "Add doc comments to utils.ts",
+    options: opts
+  });
+
+  try {
+    for await (const message of response) {
+      // Capture the first user message UUID - this is our restore point
+      if (message.type === "user" && message.uuid && !checkpointId) {
+        checkpointId = message.uuid;
+      }
+      // Capture the session ID so we can resume later
+      if ("session_id" in message) {
+        sessionId = message.session_id;
+      }
+    }
+  } catch (error) {
+    // A single-shot query() throws after yielding an error result. If the
+    // failure was an error result, checkpointId and sessionId were already
+    // captured by the loop above; connection or process failures yield no
+    // result message.
+    console.error(`Session ended with an error: ${error}`);
+  }
+
+  console.log("Done! Open utils.ts to see the added doc comments.\n");
+
+  // Ask the user if they want to rewind the changes
+  if (checkpointId && sessionId) {
+    const rl = readline.createInterface({
+      input: process.stdin,
+      output: process.stdout
+    });
+
+    const answer = await new Promise<string>((resolve) => {
+      rl.question("Rewind to remove the doc comments? (y/n): ", resolve);
+    });
+    rl.close();
+
+    if (answer.toLowerCase() === "y") {
+      // Resume the session with an empty prompt, then rewind
+      const rewindQuery = query({
+        prompt: "", // Empty prompt opens the connection
+        options: { ...opts, resume: sessionId }
+      });
+
+      for await (const msg of rewindQuery) {
+        await rewindQuery.rewindFiles(checkpointId); // Restore files
+        break;
+      }
+
+      console.log("\n✓ File restored! Open utils.ts to verify the doc comments are gone.");
+    } else {
+      console.log("\nKept the modified file.");
+    }
+  }
+}
+
+main();
+```
+
+--------------------------------
+
+### Define CanUseTool handler and canUseTool option (TypeScript)
+
+Source: https://code.claude.com/docs/en/agent-sdk/user-input
+
+Implement a CanUseTool handler that receives toolName, input, and options (including signal and optional suggestions), then return allow or deny. Pass it via the canUseTool option. The callback never fires for auto-approved tools.
+
+```typescript
+import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
+
+const handleToolRequest: CanUseTool = async (toolName, input, options) => {
+  // options includes { signal: AbortSignal, suggestions?: PermissionUpdate[] }
+  // Prompt the user here, then return allow or deny
+  return { behavior: "deny", message: "User declined" };
+};
+
+const options = { canUseTool: handleToolRequest };
+```

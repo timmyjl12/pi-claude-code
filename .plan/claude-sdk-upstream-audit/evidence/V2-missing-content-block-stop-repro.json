@@ -1,0 +1,12 @@
+{
+  "eventTypes": [
+    "start",
+    "text_start",
+    "text_delta",
+    "done"
+  ],
+  "textEndCount": 0,
+  "stopReason": "stop",
+  "relayCaptureComplete": true,
+  "reproducedLatestCutTextGap": true
+}

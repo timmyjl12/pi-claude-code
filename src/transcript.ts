@@ -13,7 +13,12 @@ import {
   type Tool,
   type ToolResultMessage,
 } from "@earendil-works/pi-ai";
-import { supportsAdaptiveThinking, supportsDisabledThinking } from "./model-catalog.ts";
+import {
+  defaultAdaptiveEffort,
+  requestedAdaptiveEffort,
+  supportsAdaptiveThinking,
+  supportsDisabledThinking,
+} from "./model-catalog.ts";
 import type { NativeContentBlock, NativeFrame, NativeMessage } from "./native-types.ts";
 
 export const TOOL_PREFIX = "mcp__pi__";
@@ -396,16 +401,18 @@ export function buildExtraBody(
   if (options?.maxTokens !== undefined) body.max_tokens = options.maxTokens;
 
   if (options?.reasoning) {
-    if (supportsAdaptiveThinking(modelId)) body.thinking = { type: "adaptive", display: "summarized" };
-    body.output_config = {
-      effort: options.reasoning === "minimal" ? "low" : options.reasoning,
-    };
+    if (!supportsAdaptiveThinking(modelId)) {
+      throw new Error(`Claude Code model ${modelId} does not support adaptive reasoning`);
+    }
+    body.thinking = { type: "adaptive", display: "summarized" };
+    body.output_config = { effort: requestedAdaptiveEffort(modelId, options.reasoning) };
   } else if (!supportsDisabledThinking(modelId)) {
-    // Models such as Opus 5.5 reject `disabled`; use the lowest adaptive effort instead.
+    // Models such as Opus 5.5 reject `disabled`; use their lowest advertised adaptive effort.
     // A model that reports neither mode gets no thinking field and keeps its own default.
     if (supportsAdaptiveThinking(modelId)) {
       body.thinking = { type: "adaptive" };
-      body.output_config = { effort: "low" };
+      const effort = defaultAdaptiveEffort(modelId);
+      if (effort) body.output_config = { effort };
     }
   } else {
     body.thinking = { type: "disabled" };

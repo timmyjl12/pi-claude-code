@@ -1,0 +1,262 @@
+diff --git a/tests/model-catalog.test.ts b/tests/model-catalog.test.ts
+index 7b653b6..c7d2b4a 100644
+--- a/tests/model-catalog.test.ts
++++ b/tests/model-catalog.test.ts
+@@ -1,5 +1,6 @@
+ import assert from "node:assert/strict";
+ import test from "node:test";
++import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+ import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
+ import {
+   CLAUDE_CODE_MODELS,
+@@ -17,19 +18,27 @@ test("fallback catalog matches Claude Code's selectable model families", () => {
+       "claude-opus-5-5",
+       "claude-fable-5-2",
+       "claude-fable-5-1",
++      "claude-sonnet-5-5",
++      "claude-haiku-5-5",
+       "claude-sonnet-5",
+       "claude-haiku-4-5-20251001",
+     ],
+   );
+   assert.equal(nativeModel("default"), "default");
+-  assert.equal(nativeModel("claude-opus-5-5"), "opus[1m]");
+-  assert.equal(nativeModel("claude-sonnet-5"), "sonnet");
++  assert.equal(nativeModel("claude-opus-5-5"), "claude-opus-5-5");
++  assert.equal(nativeModel("claude-sonnet-5-5"), "claude-sonnet-5-5");
++  assert.equal(nativeModel("claude-haiku-5-5"), "claude-haiku-5-5");
++  assert.equal(nativeModel("claude-sonnet-5"), "claude-sonnet-5");
++  assert.equal(nativeModel("claude-haiku-4-5-20251001"), "claude-haiku-4-5-20251001");
++  assert.equal(nativeModel("sonnet"), "claude-sonnet-5-5");
++  assert.equal(nativeModel("haiku"), "claude-haiku-5-5");
+   assert.equal(supportsNativeToolChanges("default"), true);
+   assert.equal(supportsNativeToolChanges("claude-opus-5-5"), true);
+-  assert.equal(nativeModel("claude-fable-5-2"), "fable");
++  assert.equal(nativeModel("claude-fable-5-2"), "claude-fable-5-2");
+   assert.equal(nativeModel("fable"), "claude-fable-5-2");
+   assert.equal(supportsNativeToolChanges("claude-fable-5-2"), true);
+   assert.equal(supportsNativeToolChanges("claude-fable-5-1"), true);
++  assert.equal(supportsNativeToolChanges("claude-sonnet-5-5"), true);
+   assert.equal(supportsNativeToolChanges("claude-sonnet-5"), false);
+ });
+
+@@ -51,9 +60,9 @@ test("maps discovered aliases to stable canonical Pi model ids", () => {
+     off: null,
+     minimal: null,
+     low: "low",
+-    medium: "medium",
++    medium: null,
+     high: "high",
+-    xhigh: "xhigh",
++    xhigh: null,
+     max: "max",
+   });
+
+@@ -108,6 +117,46 @@ test("a point release missing from Pi's catalog inherits its predecessor's limit
+   assert.equal(supportsDisabledThinking(id), false);
+ });
+
++test("explicit model routes do not depend on discovery order", () => {
++  const alias = {
++    value: "future-alias",
++    resolvedModel: "claude-future-9",
++    displayName: "Future alias",
++    description: "Future test model",
++  };
++  const explicit = { ...alias, value: "claude-future-9" };
++  modelFromDiscovery(alias);
++  modelFromDiscovery(explicit);
++  assert.equal(nativeModel("claude-future-9"), "claude-future-9");
++  modelFromDiscovery(explicit);
++  modelFromDiscovery(alias);
++  assert.equal(nativeModel("claude-future-9"), "claude-future-9");
++});
++
++test("live thinking capabilities constrain Pi's selectable levels", () => {
++  const haiku55 = modelFromDiscovery({
++    value: "haiku",
++    resolvedModel: "claude-haiku-5-5",
++    displayName: "Haiku 5.5",
++    description: "Fastest for quick answers",
++    supportsEffort: true,
++    supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"],
++    supportsAdaptiveThinking: true,
++    supportsThinkingOff: false,
++  });
++  assert.equal(getSupportedThinkingLevels(haiku55).includes("off"), false);
++  assert.equal(getSupportedThinkingLevels(haiku55).includes("max"), true);
++
++  const haiku45 = modelFromDiscovery({
++    value: "claude-haiku-4-5-20251001",
++    resolvedModel: "claude-haiku-4-5-20251001",
++    displayName: "Haiku 4.5",
++    description: "Fastest for quick answers",
++    supportsThinkingOff: true,
++  });
++  assert.deepEqual(getSupportedThinkingLevels(haiku45), ["off"]);
++});
++
+ test("Claude Code's supportsThinkingOff overrides the catalog's guess", () => {
+   const row = {
+     value: "claude-opus-5",
+diff --git a/tests/stream.test.ts b/tests/stream.test.ts
+index 5f353f4..d417a06 100644
+--- a/tests/stream.test.ts
++++ b/tests/stream.test.ts
+@@ -139,4 +139,106 @@ for await (const line of readline.createInterface({input: process.stdin, crlfDel
+     await closeClaudeProcesses();
+     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+   }
++});
++
++type CutBlock = "text" | "thinking" | "tool_use";
++
++async function runCutStream(blockType: CutBlock, closeBlock = false) {
++  const root = await mkdtemp(join(tmpdir(), "pi-claude-code-cut-block-"));
++  try {
++    const script = join(root, "fake-claude.mjs");
++    const content =
++      blockType === "text"
++        ? [{ type: "text", text: "cut reply" }]
++        : blockType === "thinking"
++          ? [{ type: "thinking", thinking: "cut thought", signature: "sig" }]
++          : [{ type: "tool_use", id: "tool_cut", name: "mcp__pi__demo", input: {} }];
++    const initialBlock =
++      blockType === "text"
++        ? { type: "text", text: "" }
++        : blockType === "thinking"
++          ? { type: "thinking", thinking: "", signature: "" }
++          : content[0];
++    const usage = { input_tokens: 3, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
++    const stopReason = blockType === "tool_use" ? "tool_use" : "end_turn";
++    const events: unknown[] = [
++      { type: "message_start", message: { id: "m_cut", role: "assistant", content: [], usage } },
++      { type: "content_block_start", index: 0, content_block: initialBlock },
++    ];
++    if (blockType === "text") {
++      events.push({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "cut reply" } });
++    } else if (blockType === "thinking") {
++      events.push(
++        { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "cut thought" } },
++        { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig" } },
++      );
++    }
++    if (closeBlock) events.push({ type: "content_block_stop", index: 0 });
++    events.push(
++      { type: "message_delta", delta: { stop_reason: stopReason }, usage },
++      { type: "message_stop" },
++    );
++    await writeFile(
++      script,
++      `#!/usr/bin/env node
++import readline from "node:readline";
++if (process.argv.includes("auth") && process.argv.includes("status")) {
++  console.log(JSON.stringify({loggedIn: true, authMethod: "claude.ai", subscriptionType: "test"}));
++  process.exit(0);
++}
++const content = ${JSON.stringify(content)};
++const events = ${JSON.stringify(events)};
++const usage = ${JSON.stringify(usage)};
++for await (const line of readline.createInterface({input: process.stdin, crlfDelay: Infinity})) {
++  const frame = JSON.parse(line);
++  if (frame.type !== "user") continue;
++  for (const event of events) console.log(JSON.stringify({type: "stream_event", event}));
++  console.log(JSON.stringify({type: "assistant", message: {id: "m_cut", role: "assistant", content, stop_reason: ${JSON.stringify(stopReason)}, usage}}));
++  console.log(JSON.stringify({type: "result", subtype: ${JSON.stringify(blockType === "tool_use" ? "error_max_turns" : "success")}, is_error: ${blockType === "tool_use"}, usage}));
++}
++`,
++      "utf8",
++    );
++    const executable = await launchable(script);
++    const model = CLAUDE_CODE_MODELS.find((candidate) => candidate.id === "claude-opus-5-5")!;
++    const tools = blockType === "tool_use" ? [{ name: "demo", description: "Demo", parameters: { type: "object" } }] : [];
++    const stream = streamClaudeCode(
++      model,
++      { systemPrompt: "system", messages: [{ role: "user", content: [{ type: "text", text: "test" }], timestamp: 0 }], tools } as never,
++      { env: { PI_CLAUDE_CODE_COMMAND: executable }, timeoutMs: 5_000, cacheRetention: "none" } as never,
++    );
++    const eventTypes: string[] = [];
++    for await (const event of stream) eventTypes.push(event.type);
++    const message = await stream.result();
++    return { eventTypes, message };
++  } finally {
++    await closeClaudeProcesses();
++    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
++  }
++}
++
++test("closes cut text and thinking blocks exactly once at message_stop", async (t) => {
++  for (const blockType of ["text", "thinking"] as const) {
++    await t.test(blockType, async () => {
++      const { eventTypes, message } = await runCutStream(blockType);
++      const endEvent = blockType === "text" ? "text_end" : "thinking_end";
++      assert.equal(message.stopReason, "stop", message.errorMessage);
++      assert.equal(eventTypes.filter((type) => type === endEvent).length, 1);
++      assert(eventTypes.indexOf(endEvent) < eventTypes.indexOf("done"));
++    });
++  }
++});
++
++test("does not duplicate a text block closed before message_stop", async () => {
++  const { eventTypes, message } = await runCutStream("text", true);
++  assert.equal(message.stopReason, "stop", message.errorMessage);
++  assert.equal(eventTypes.filter((type) => type === "text_end").length, 1);
++});
++
++test("rejects a zero-delta tool block left open at message_stop", async () => {
++  const { eventTypes, message } = await runCutStream("tool_use");
++  assert.equal(message.stopReason, "error");
++  assert.match(message.errorMessage ?? "", /incomplete tool call/);
++  assert.equal(eventTypes.includes("done"), false);
++  assert.equal(eventTypes.includes("toolcall_end"), false);
+ });
+\ No newline at end of file
+diff --git a/tests/transcript.test.ts b/tests/transcript.test.ts
+index dcf17aa..65e11e4 100644
+--- a/tests/transcript.test.ts
++++ b/tests/transcript.test.ts
+@@ -222,6 +222,10 @@ test("normalizes tool schemas and builds native generation fields", () => {
+     thinking: { type: "disabled" },
+     context_management: { edits: [] },
+   });
++  assert.throws(
++    () => buildExtraBody("claude-haiku-4-5-20251001", [], { reasoning: "high" }),
++    /does not support adaptive reasoning/,
++  );
+   // Opus 5.5 rejects `thinking.type: disabled` (issue #2).
+   for (const id of ["claude-opus-5-5", "default", "claude-fable-5-1", "claude-fable-5-2"]) {
+     assert.deepEqual(buildExtraBody(id, [], {}), {
+diff --git a/tests/turn-relay.test.ts b/tests/turn-relay.test.ts
+index 0eb907f..959b2d9 100644
+--- a/tests/turn-relay.test.ts
++++ b/tests/turn-relay.test.ts
+@@ -1,7 +1,7 @@
+ import assert from "node:assert/strict";
+ import * as http from "node:http";
+ import test from "node:test";
+-import { describeFailure, TurnRelay } from "../src/turn-relay.ts";
++import { AnthropicCapture, describeFailure, TurnRelay } from "../src/turn-relay.ts";
+
+ function listen(server: http.Server): Promise<number> {
+   return new Promise((resolve) => {
+@@ -210,6 +210,20 @@ test("surfaces an error event from an otherwise successful SSE stream", async ()
+   }
+ });
+
++test("does not complete a zero-delta tool block at message_stop", () => {
++  const usage = { input_tokens: 2, output_tokens: 1 };
++  const events = [
++    { type: "message_start", message: { id: "m1", role: "assistant", content: [], usage } },
++    { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "tool1", name: "demo", input: {} } },
++    { type: "message_delta", delta: { stop_reason: "tool_use" }, usage },
++    { type: "message_stop" },
++  ];
++  const capture = new AnthropicCapture();
++  capture.feed(new TextEncoder().encode(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")));
++  capture.finish();
++  assert.equal(capture.complete, false);
++});
++
+ test("describes relay failures with their error code and nested errors", () => {
+   const refused = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), { code: "ECONNREFUSED" });
+   assert.equal(describeFailure(refused), "Error: connect ECONNREFUSED 127.0.0.1:1");

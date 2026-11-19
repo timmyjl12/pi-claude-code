@@ -1,0 +1,79 @@
+✔ stabilizes Claude Code's native replay reminders and cache breakpoint (2.0541ms)
+✔ strips reminders when the first user message carries none (issue #27) (0.434ms)
+✔ strips reminder tails from tool results whatever their separator or subset (0.272ms)
+✔ strips reminder blocks from text-array tool results and keeps Claude Code's images (0.4809ms)
+✔ keeps user-authored reminder-like text and ordinary output unchanged (0.3313ms)
+✔ moves a breakpoint on a dropped reminder to the canonical tail (0.1851ms)
+✔ refuses requests that do not line up with Pi's history (0.452ms)
+✔ injects native system history at assistant boundaries (0.3415ms)
+✔ keeps one breakpoint in a pre-marked multi-block final message (issue #10) (0.3493ms)
+✔ rejects ANTHROPIC_AUTH_TOKEN for model discovery and requests (1.5162ms)
+✔ rejects ANTHROPIC_BASE_URL for model discovery and requests (0.8408ms)
+✔ rejects ANTHROPIC_FOUNDRY_API_KEY for model discovery and requests (0.7141ms)
+✔ rejects CLAUDE_CODE_USE_BEDROCK for model discovery and requests (0.7796ms)
+✔ rejects CLAUDE_CODE_USE_VERTEX for model discovery and requests (0.7237ms)
+✔ rejects CLAUDE_CODE_USE_FOUNDRY for model discovery and requests (0.622ms)
+✔ runs a request through a stream-json Claude executable with an inherited API key (11489.2707ms)
+✔ reports a dropped upstream stream as a retryable error (1135.166ms)
+✖ reports an incomplete tool call without claiming message_stop was missing (1104.943ms)
+✔ reports an upstream connection lost before a response as a retryable error (2157.896ms)
+✔ reports upstream 5xx as retryable and keeps 4xx non-retryable (2121.5675ms)
+✔ fallback catalog matches Claude Code's selectable model families (1.3575ms)
+✔ maps discovered aliases to stable canonical Pi model ids (0.6365ms)
+✔ a point release missing from Pi's catalog inherits its predecessor's limits (0.3409ms)
+✔ explicit model routes do not depend on discovery order (0.1191ms)
+✔ live thinking capabilities constrain Pi's selectable levels (0.1755ms)
+✔ alias-only discovery and retargeting keep exact model IDs stable (0.1154ms)
+✔ effort cannot expose levels without adaptive thinking (0.1331ms)
+✔ Claude Code's supportsThinkingOff overrides the catalog's guess (0.1917ms)
+✔ hands Pi a tool call for a tool it never declared (1135.8715ms)
+✔ a cache-warming replay leaves the session's retained Claude process alone (2253.0482ms)
+▶ closes cut text and thinking blocks exactly once at message_stop
+  ✔ text (1071.8345ms)
+  ✔ thinking (1121.2759ms)
+✔ closes cut text and thinking blocks exactly once at message_stop (2193.7959ms)
+✔ does not duplicate a text block closed before message_stop (1107.2528ms)
+✔ rejects a zero-delta tool block left open at message_stop (1171.7461ms)
+✔ a tool stop after message_stop cannot complete the tool call (1375.0183ms)
+✔ a mixed cut closes text but rejects the late tool block (1250.444ms)
+✔ prepares replay frames and groups tool results (1.3209ms)
+✔ replays native signed blocks only while the visible projection is unchanged (0.9739ms)
+✔ builds cache-stable native tool declarations and chronological system changes (0.9953ms)
+✔ normalizes tool schemas and builds native generation fields (1.2493ms)
+✔ keeps native replay only for the same model without changing the source history (0.4942ms)
+✔ normalizes foreign tool call ids and drops foreign reasoning before replay (0.4029ms)
+✔ relays one upstream Messages request and captures its SSE response (85.0041ms)
+✔ rejects declared and chunked bodies above 16 MiB without contacting upstream (236.4307ms)
+✔ releases request-body ownership at turn finish without duplicate unchanged buffers (41.1972ms)
+✔ surfaces an error event from an otherwise successful SSE stream (7.6836ms)
+✔ does not complete a zero-delta tool block at message_stop (0.444ms)
+✔ captures a normally closed tool call (0.2178ms)
+✔ a late tool stop cannot complete a cut tool call (0.156ms)
+✔ describes relay failures with their error code and nested errors (0.1295ms)
+ℹ tests 51
+ℹ suites 0
+ℹ pass 50
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 18979.6661
+
+✖ failing tests:
+
+test at tests\claude-cli.test.ts:772:23
+✖ reports an incomplete tool call without claiming message_stop was missing (1104.943ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  false !== true
+
+      at TestContext.<anonymous> (file:///D:/dev_docs/ai/pi/extensions/pi-claude-code/tests/claude-cli.test.ts:787:19)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

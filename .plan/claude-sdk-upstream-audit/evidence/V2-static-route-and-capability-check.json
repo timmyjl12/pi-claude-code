@@ -1,0 +1,36 @@
+{
+  "fallbackIds": [
+    "default",
+    "claude-opus-5-5",
+    "claude-fable-5-2",
+    "claude-fable-5-1",
+    "claude-sonnet-5",
+    "claude-haiku-4-5-20251001"
+  ],
+  "explicitSonnet5Route": "sonnet",
+  "explicitHaiku45Route": "haiku",
+  "liveSonnetAliasTarget": "claude-sonnet-5-5",
+  "liveHaikuAliasTarget": "claude-haiku-5-5",
+  "sonnetExplicitMisroutesToNewerAlias": true,
+  "haikuExplicitMisroutesToNewerAlias": true,
+  "haiku55Capabilities": {
+    "supportsThinkingOffLive": false,
+    "supportsDisabledThinkingMapped": false,
+    "builtinThinkingLevelMap": {
+      "minimal": null,
+      "low": "low",
+      "medium": "medium",
+      "high": "high",
+      "xhigh": "xhigh",
+      "max": "max"
+    },
+    "mappedThinkingLevelMap": {
+      "minimal": null,
+      "low": "low",
+      "medium": "medium",
+      "high": "high",
+      "xhigh": "xhigh",
+      "max": "max"
+    }
+  }
+}

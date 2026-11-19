@@ -1,0 +1,11 @@
+{
+  "tests_81_pass": true,
+  "typescript_pass": true,
+  "pack_valid": true,
+  "staged_file_count": 152,
+  "forbidden_files": [],
+  "source_and_version_files_staged": true,
+  "no_untracked_files": true,
+  "versions_0_1_2": true,
+  "passed": true
+}

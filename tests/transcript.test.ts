@@ -222,6 +222,56 @@ test("normalizes tool schemas and builds native generation fields", () => {
     thinking: { type: "disabled" },
     context_management: { edits: [] },
   });
+  assert.throws(
+    () => buildExtraBody("claude-haiku-4-5-20251001", [], { reasoning: "high" }),
+    /does not support adaptive reasoning/,
+  );
+  modelFromDiscovery({
+    value: "claude-opus-4-6",
+    resolvedModel: "claude-opus-4-6",
+    displayName: "Opus 4.6",
+    description: "Best for everyday, complex tasks",
+    supportsEffort: true,
+    supportedEffortLevels: ["low", "medium", "high", "max"],
+    supportsAdaptiveThinking: true,
+    supportsThinkingOff: true,
+  });
+  assert.throws(
+    () => buildExtraBody("claude-opus-4-6", [], { reasoning: "xhigh" }),
+    /does not support xhigh effort/,
+  );
+  modelFromDiscovery({
+    value: "claude-high-only-1",
+    resolvedModel: "claude-high-only-1",
+    displayName: "High only",
+    description: "Default effort test",
+    supportsEffort: true,
+    supportedEffortLevels: ["high", "max"],
+    supportsAdaptiveThinking: true,
+    supportsThinkingOff: false,
+  });
+  assert.deepEqual(buildExtraBody("claude-high-only-1", [], {}), {
+    tools: [],
+    thinking: { type: "adaptive" },
+    output_config: { effort: "high" },
+  });
+  assert.throws(
+    () => buildExtraBody("claude-high-only-1", [], { reasoning: "minimal" }),
+    /does not support low effort/,
+  );
+  modelFromDiscovery({
+    value: "claude-no-effort-1",
+    resolvedModel: "claude-no-effort-1",
+    displayName: "No effort",
+    description: "Adaptive model without effort support",
+    supportsEffort: false,
+    supportsAdaptiveThinking: true,
+    supportsThinkingOff: true,
+  });
+  assert.throws(
+    () => buildExtraBody("claude-no-effort-1", [], { reasoning: "high" }),
+    /does not support high effort/,
+  );
   // Opus 5.5 rejects `thinking.type: disabled` (issue #2).
   for (const id of ["claude-opus-5-5", "default", "claude-fable-5-1", "claude-fable-5-2"]) {
     assert.deepEqual(buildExtraBody(id, [], {}), {

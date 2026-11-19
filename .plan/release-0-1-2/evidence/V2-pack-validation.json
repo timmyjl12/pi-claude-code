@@ -1,0 +1,25 @@
+{
+  "package_version": "0.1.2",
+  "lock_version": "0.1.2",
+  "lock_root_version": "0.1.2",
+  "pack_version": "0.1.2",
+  "entryCount": 15,
+  "files": [
+    "ARCHITECTURE.md",
+    "LICENSE",
+    "README.md",
+    "package.json",
+    "src/billing.ts",
+    "src/claude-cli.ts",
+    "src/env.ts",
+    "src/index.ts",
+    "src/inert-mcp.mjs",
+    "src/model-catalog.ts",
+    "src/native-types.ts",
+    "src/provider.ts",
+    "src/stream.ts",
+    "src/transcript.ts",
+    "src/turn-relay.ts"
+  ],
+  "passed": true
+}

@@ -1,0 +1,228 @@
+✔ stabilizes Claude Code's native replay reminders and cache breakpoint (2.9955ms)
+✔ strips reminders when the first user message carries none (issue #27) (0.4873ms)
+✔ strips reminder tails from tool results whatever their separator or subset (0.2735ms)
+✔ strips reminder blocks from text-array tool results and keeps Claude Code's images (0.3751ms)
+✔ keeps user-authored reminder-like text and ordinary output unchanged (0.2421ms)
+✔ moves a breakpoint on a dropped reminder to the canonical tail (0.1587ms)
+✔ refuses requests that do not line up with Pi's history (0.442ms)
+✔ injects native system history at assistant boundaries (0.3118ms)
+✔ keeps one breakpoint in a pre-marked multi-block final message (issue #10) (0.3331ms)
+✔ rejects ANTHROPIC_AUTH_TOKEN for model discovery and requests (1.4565ms)
+✔ rejects ANTHROPIC_BASE_URL for model discovery and requests (0.8016ms)
+✔ rejects ANTHROPIC_FOUNDRY_API_KEY for model discovery and requests (0.6597ms)
+✔ rejects CLAUDE_CODE_USE_BEDROCK for model discovery and requests (0.6273ms)
+✔ rejects CLAUDE_CODE_USE_VERTEX for model discovery and requests (0.6327ms)
+✔ rejects CLAUDE_CODE_USE_FOUNDRY for model discovery and requests (0.6208ms)
+✔ runs a request through a stream-json Claude executable with an inherited API key (10813.1657ms)
+✔ reports a dropped upstream stream as a retryable error (1120.6608ms)
+✖ reports an incomplete tool call without claiming message_stop was missing (1144.7192ms)
+✔ reports an upstream connection lost before a response as a retryable error (2212.3316ms)
+✔ reports upstream 5xx as retryable and keeps 4xx non-retryable (2257.45ms)
+✔ fallback catalog matches Claude Code's selectable model families (1.2237ms)
+✔ maps discovered aliases to stable canonical Pi model ids (0.648ms)
+✔ a point release missing from Pi's catalog inherits its predecessor's limits (0.3476ms)
+✔ explicit model routes do not depend on discovery order (0.1346ms)
+✔ live thinking capabilities constrain Pi's selectable levels (0.3489ms)
+✖ alias-only discovery and retargeting keep exact model IDs stable (1.4893ms)
+✖ effort cannot expose levels without adaptive thinking (0.7815ms)
+✔ Claude Code's supportsThinkingOff overrides the catalog's guess (0.2494ms)
+✔ hands Pi a tool call for a tool it never declared (1262.8916ms)
+✔ a cache-warming replay leaves the session's retained Claude process alone (2074.0364ms)
+▶ closes cut text and thinking blocks exactly once at message_stop
+  ✔ text (1101.2652ms)
+  ✔ thinking (1125.2739ms)
+✔ closes cut text and thinking blocks exactly once at message_stop (2227.43ms)
+✔ does not duplicate a text block closed before message_stop (1070.6528ms)
+✔ rejects a zero-delta tool block left open at message_stop (1185.5951ms)
+✖ a tool stop after message_stop cannot complete the tool call (1181.22ms)
+✖ a mixed cut closes text but rejects the late tool block (1090.6249ms)
+✔ prepares replay frames and groups tool results (0.9682ms)
+✔ replays native signed blocks only while the visible projection is unchanged (0.9188ms)
+✔ builds cache-stable native tool declarations and chronological system changes (0.8622ms)
+✖ normalizes tool schemas and builds native generation fields (1.0503ms)
+✔ keeps native replay only for the same model without changing the source history (0.4537ms)
+✔ normalizes foreign tool call ids and drops foreign reasoning before replay (0.4474ms)
+✔ relays one upstream Messages request and captures its SSE response (76.2153ms)
+✔ rejects declared and chunked bodies above 16 MiB without contacting upstream (190.1628ms)
+✔ releases request-body ownership at turn finish without duplicate unchanged buffers (35.5665ms)
+✔ surfaces an error event from an otherwise successful SSE stream (7.0251ms)
+✔ does not complete a zero-delta tool block at message_stop (0.3729ms)
+✖ captures a normally closed tool call (0.9689ms)
+✖ a late tool stop cannot complete a cut tool call (0.2981ms)
+✔ describes relay failures with their error code and nested errors (0.1455ms)
+ℹ tests 51
+ℹ suites 0
+ℹ pass 43
+ℹ fail 8
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 18369.4122
+
+✖ failing tests:
+
+test at tests\claude-cli.test.ts:772:23
+✖ reports an incomplete tool call without claiming message_stop was missing (1144.7192ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /incomplete tool call/. Input:
+
+  'Claude Code upstream stream ended before message_stop (status 200, capture incomplete, native retries denied 1)'
+
+      at TestContext.<anonymous> (file:///D:/dev_docs/ai/pi/extensions/pi-claude-code/tests/claude-cli.test.ts:785:19)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Claude Code upstream stream ended before message_stop (status 200, capture incomplete, native retries denied 1)',
+    expected: /incomplete tool call/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\model-catalog.test.ts:160:23
+✖ alias-only discovery and retargeting keep exact model IDs stable (1.4893ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + 'future-alias'
+  - 'claude-future-10'
+
+      at TestContext.<anonymous> (file:///D:/dev_docs/ai/pi/extensions/pi-claude-code/tests/model-catalog.test.ts:168:19)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'future-alias',
+    expected: 'claude-future-10',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\model-catalog.test.ts:177:23
+✖ effort cannot expose levels without adaptive thinking (0.7815ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+
+    [
+      'off',
+  +   'minimal',
+  +   'high'
+    ]
+
+      at TestContext.<anonymous> (file:///D:/dev_docs/ai/pi/extensions/pi-claude-code/tests/model-catalog.test.ts:188:19)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'off', 'minimal', 'high' ],
+    expected: [ 'off' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests\stream.test.ts:258:23
+✖ a tool stop after message_stop cannot complete the tool call (1181.22ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  'toolUse' !== 'error'
+
+      at TestContext.<anonymous> (file:///D:/dev_docs/ai/pi/extensions/pi-claude-code/tests/stream.test.ts:260:19)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'toolUse',
+    expected: 'error',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\stream.test.ts:266:23
+✖ a mixed cut closes text but rejects the late tool block (1090.6249ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /incomplete tool call/. Input:
+
+  'Claude Code final response differs from its incremental stream'
+
+      at TestContext.<anonymous> (file:///D:/dev_docs/ai/pi/extensions/pi-claude-code/tests/stream.test.ts:269:19)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Claude Code final response differs from its incremental stream',
+    expected: /incomplete tool call/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\transcript.test.ts:191:23
+✖ normalizes tool schemas and builds native generation fields (1.0503ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file:///D:/dev_docs/ai/pi/extensions/pi-claude-code/tests/transcript.test.ts:239:19)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /does not support xhigh effort/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at tests\turn-relay.test.ts:227:23
+✖ captures a normally closed tool call (0.9689ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + undefined
+  - false
+
+      at TestContext.<anonymous> (file:///D:/dev_docs/ai/pi/extensions/pi-claude-code/tests/turn-relay.test.ts:241:19)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\turn-relay.test.ts:245:23
+✖ a late tool stop cannot complete a cut tool call (0.2981ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + undefined
+  - true
+
+      at TestContext.<anonymous> (file:///D:/dev_docs/ai/pi/extensions/pi-claude-code/tests/turn-relay.test.ts:258:19)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
