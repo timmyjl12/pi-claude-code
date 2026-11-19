@@ -1,10 +1,10 @@
 # 2. Impact & Scope
 
 ## Data surfaces affected
-- package.json and package-lock.json — patch version 0.1.1 to 0.1.2.
-- Five source and five test files from the completed compatibility implementation.
-- .plan/ text records and evidence; large extracted SDK directories remain local-only.
-- origin/local-patches — commit and push target.
+- [x] package.json and package-lock.json — patch version 0.1.1 to 0.1.2.
+- [x] Five source and five test files from the completed compatibility implementation.
+- [x] .plan/ text records and evidence; large extracted SDK directories remain local-only.
+- [x] origin/local-patches — release commit and documentation closure commit pushed.
 
 ## Consumers
 - Users installing @timmyjl12/pi-claude-code from npm.

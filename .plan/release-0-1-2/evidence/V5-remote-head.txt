@@ -1,0 +1,2 @@
+520ee6287d95e4ff7ad3b219ba50d1b45b03dd07
+520ee62 fix: support Claude Code 2.1.328 and release 0.1.2

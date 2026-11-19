@@ -41,3 +41,6 @@
 - 2026-11-19 — T1 verified remote/local alignment and clean release scope; T2 version bump started.
 - 2026-11-19 — T2 verified 0.1.2 metadata and 15-file package dry-run; final validation/staging started.
 - 2026-11-19 — T3 verified 81/81 tests, TypeScript, staged scope/whitespace/secrets, and package contents; T4 commit started.
+- 2026-11-19 — T4 created release commit 520ee62; T5 push started.
+- 2026-11-19 — T5 pushed release commit and verified local/remote alignment 0/0; T6 reconciliation started.
+- 2026-11-19 — Plan DONE: release evidence reconciled and documentation closure commit prepared; actual npm publish remains with the user.

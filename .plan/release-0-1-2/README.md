@@ -1,12 +1,12 @@
 # Release 0.1.2
 
 **Plan name:** release-0-1-2
-**Status:** ACTIVE
+**Status:** DONE
 **Created:** 2026-11-19 — user
 **Owner:** pi coding assistant
 **Last updated:** 2026-11-19
 
-Prepare, commit, and push @timmyjl12/pi-claude-code 0.1.2 containing the Claude Code 2.1.328 compatibility fixes. Run final tests/typecheck and npm pack dry-run, review staged content, and do not publish to npm.
+Prepared and pushed @timmyjl12/pi-claude-code 0.1.2 in commit 520ee62 with the Claude Code 2.1.328 compatibility fixes and text plan records. All 81 tests and TypeScript passed, pack dry-run contained exactly 15 intended files, and staged scope/secret checks passed. Remote is aligned and the release plan is complete. No npm publish was performed.
 
 ## Record
 - [Problem](problem.md)

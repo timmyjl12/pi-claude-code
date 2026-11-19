@@ -1,0 +1,12 @@
+{
+  "release_commit_pushed": true,
+  "remote_aligned": true,
+  "versions_0_1_2": true,
+  "tests_81_pass": true,
+  "pack_valid": true,
+  "staged_release_valid": true,
+  "scope_ticked": true,
+  "only_release_plan_changes": true,
+  "required_plan_files": true,
+  "passed": true
+}
