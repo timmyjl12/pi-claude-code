@@ -27,3 +27,5 @@ Global Claude Code upgraded from 2.1.330 to 2.1.332 and retained the authenticat
 _Captured: 2026-11-25 · verification: V6, evidence/V6-cli-cutover.txt, evidence/V6-postcutover-validation.txt_
 
 ## T7 — Review final diff, reconcile plan evidence, commit and push the integrated result
+Independent review findings were resolved, final staged checks passed, and integration commit `c16bea50ea6c4313b436f4ebbbf76e7825ff04a8` was pushed to `origin/local-patches`. Local and remote heads match, baseline tag `v0.1.2` remains immutable, upstream still has zero missing commits, and the plan is closed DONE.
+_Captured: 2026-11-25 · verification: V7, evidence/V7-final-git.txt, evidence/V7-final-reconciliation.json_

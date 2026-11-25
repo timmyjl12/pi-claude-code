@@ -1,12 +1,12 @@
 # 2. Impact & Scope
 
 ## Data surfaces affected
-- [ ] Git baseline/history — `local-patches`, annotated `v0.1.2`, and final integration commit/push.
+- [x] Git baseline/history — `local-patches`, annotated `v0.1.2`, and final integration commit/push.
 - [x] Upstream relationship — fetch and prove whether `upstream/main` adds commits.
 - [x] Claude protocol compatibility — source/tests only if exact latest-package evidence requires a change.
 - [x] Dependency/compliance metadata — package manifests only if an actual dependency or compatibility requirement changes.
 - [x] npm-global `@anthropic-ai/claude-code` — pinned latest non-prerelease executable.
-- [ ] `.plan/upstream-claude-332-refresh/` — decision and verification record.
+- [x] `.plan/upstream-claude-332-refresh/` — decision and verification record.
 
 ## Consumers
 Pi users of the Claude Code provider, including model discovery, normal turns, tool calls, thinking controls, and Windows process launching.

@@ -15,7 +15,7 @@
 - [x] T6 — Upgrade global Claude Code, verify auth/discovery, and run one minimal smoke completion (Cutover, DONE, V6: evidence/V6-cli-cutover.txt, evidence/V6-postcutover-validation.txt)
 
 ## Cleanup
-- [ ] T7 — Review final diff, reconcile plan evidence, commit and push the integrated result (Cleanup, IN_PROGRESS, V7: evidence/V7-final-git.txt)
+- [x] T7 — Review final diff, reconcile plan evidence, commit and push the integrated result (Cleanup, DONE, V7: evidence/V7-final-git.txt, evidence/V7-final-reconciliation.json)
 
 ## Task changelog
 - 2026-11-25 — Baseline verified; `v0.1.2` created and pushed; T1 DONE.
@@ -24,3 +24,4 @@
 - 2026-11-25 — T4 DONE: Pi dev dependencies refreshed to 1.6.1 and Node typings to 22.20.7; no provider source change required; T5 started.
 - 2026-11-25 — T5 DONE: 81/81 tests, TypeScript, zero-vulnerability audit, 15-file pack dry-run, and diff check passed; T6 started.
 - 2026-11-25 — T6 DONE: global Claude Code 2.1.332 authenticated, mapped 14/14 routes exactly, completed a successful provider-level smoke turn, and passed the post-cutover 81-test/typecheck rerun; T7 started.
+- 2026-11-25 — T7 DONE: independent review findings resolved; integration commit c16bea5 pushed; remote aligned and plan closed DONE.

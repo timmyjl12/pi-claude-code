@@ -14,7 +14,11 @@ The Claude Code integration is working and must stay that way while upstream and
 - Rollback: previous executable and baseline tag remain available.
 
 ## Decisions requested
-- Approve the evidence-first refresh approach (Y/N) — approved by the user on 2026-11-25.
+- Approve the evidence-first refresh approach (Y/N) — approved by the user on 2026-11-25 and completed.
+
+## Outcome
+- Baseline tag `v0.1.2` and integration commit `c16bea5` are pushed.
+- Pi 1.6.1, Claude Code 2.1.332, 81/81 tests, zero audit vulnerabilities, 14/14 live routes, and a successful smoke turn are verified.
 
 ## What does not change
 - The provider's working architecture, local robustness patches, and package identity remain intact unless a tested compatibility issue requires a narrow change.
