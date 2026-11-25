@@ -1,0 +1,73 @@
+=== staged files ===
+A	.plan/upstream-claude-332-refresh/BUSINESS_REPORT.md
+A	.plan/upstream-claude-332-refresh/README.md
+A	.plan/upstream-claude-332-refresh/context.md
+A	.plan/upstream-claude-332-refresh/delta.md
+A	.plan/upstream-claude-332-refresh/evidence/V1-baseline.txt
+A	.plan/upstream-claude-332-refresh/evidence/V2-upstream.txt
+A	.plan/upstream-claude-332-refresh/evidence/V3-binary-checksum.json
+A	.plan/upstream-claude-332-refresh/evidence/V3-cli-changelog.md
+A	.plan/upstream-claude-332-refresh/evidence/V3-cli-help.txt
+A	.plan/upstream-claude-332-refresh/evidence/V3-compliance-analysis.md
+A	.plan/upstream-claude-332-refresh/evidence/V3-context7-auth-compliance.txt
+A	.plan/upstream-claude-332-refresh/evidence/V3-contract-symbol-counts.json
+A	.plan/upstream-claude-332-refresh/evidence/V3-legal-compliance-page.txt
+A	.plan/upstream-claude-332-refresh/evidence/V3-live-discovery.json
+A	.plan/upstream-claude-332-refresh/evidence/V3-npm-pack.json
+A	.plan/upstream-claude-332-refresh/evidence/V3-package-path.txt
+A	.plan/upstream-claude-332-refresh/evidence/V3-sdk-changelog.md
+A	.plan/upstream-claude-332-refresh/evidence/V3-sdk-types.diff
+A	.plan/upstream-claude-332-refresh/evidence/V3-version-baseline.txt
+A	.plan/upstream-claude-332-refresh/evidence/V4-change.diff
+A	.plan/upstream-claude-332-refresh/evidence/V5-validation.txt
+A	.plan/upstream-claude-332-refresh/evidence/V6-cli-cutover.txt
+A	.plan/upstream-claude-332-refresh/evidence/V6-postcutover-validation.txt
+A	.plan/upstream-claude-332-refresh/evidence/V7-independent-review.md
+A	.plan/upstream-claude-332-refresh/evidence/V7-plan-links.json
+A	.plan/upstream-claude-332-refresh/evidence/V7-precommit-git.txt
+A	.plan/upstream-claude-332-refresh/evidence/V7-reconciliation.json
+A	.plan/upstream-claude-332-refresh/evidence/V7-secret-scan.json
+A	.plan/upstream-claude-332-refresh/evidence/V7-staged-files.txt
+A	.plan/upstream-claude-332-refresh/outcome.md
+A	.plan/upstream-claude-332-refresh/problem.md
+A	.plan/upstream-claude-332-refresh/solution.md
+A	.plan/upstream-claude-332-refresh/tasks.md
+M	package-lock.json
+M	package.json
+=== staged stat ===
+ .../upstream-claude-332-refresh/BUSINESS_REPORT.md |   22 +
+ .plan/upstream-claude-332-refresh/README.md        |   19 +
+ .plan/upstream-claude-332-refresh/context.md       |   51 +
+ .plan/upstream-claude-332-refresh/delta.md         |   13 +
+ .../evidence/V1-baseline.txt                       |    8 +
+ .../evidence/V2-upstream.txt                       |   14 +
+ .../evidence/V3-binary-checksum.json               |    6 +
+ .../evidence/V3-cli-changelog.md                   |  570 ++++++
+ .../evidence/V3-cli-help.txt                       |  313 +++
+ .../evidence/V3-compliance-analysis.md             |   31 +
+ .../evidence/V3-context7-auth-compliance.txt       |   61 +
+ .../evidence/V3-contract-symbol-counts.json        |   72 +
+ .../evidence/V3-legal-compliance-page.txt          |    1 +
+ .../evidence/V3-live-discovery.json                |  252 +++
+ .../evidence/V3-npm-pack.json                      |  249 +++
+ .../evidence/V3-package-path.txt                   |    1 +
+ .../evidence/V3-sdk-changelog.md                   | 2076 ++++++++++++++++++++
+ .../evidence/V3-sdk-types.diff                     |  548 ++++++
+ .../evidence/V3-version-baseline.txt               |    7 +
+ .../evidence/V4-change.diff                        |  304 +++
+ .../evidence/V5-validation.txt                     |  217 ++
+ .../evidence/V6-cli-cutover.txt                    |  299 +++
+ .../evidence/V6-postcutover-validation.txt         |  103 +
+ .../evidence/V7-independent-review.md              |   31 +
+ .../evidence/V7-plan-links.json                    |    5 +
+ .../evidence/V7-precommit-git.txt                  |   36 +
+ .../evidence/V7-reconciliation.json                |   11 +
+ .../evidence/V7-secret-scan.json                   |    6 +
+ .../evidence/V7-staged-files.txt                   |   67 +
+ .plan/upstream-claude-332-refresh/outcome.md       |   29 +
+ .plan/upstream-claude-332-refresh/problem.md       |   23 +
+ .plan/upstream-claude-332-refresh/solution.md      |   48 +
+ .plan/upstream-claude-332-refresh/tasks.md         |   26 +
+ package-lock.json                                  |  143 +-
+ package.json                                       |    6 +-
+ 35 files changed, 5607 insertions(+), 61 deletions(-)

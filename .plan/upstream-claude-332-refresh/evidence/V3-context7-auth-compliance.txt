@@ -1,0 +1,61 @@
+### Setup > 3. Set your API key
+
+Source: https://code.claude.com/docs/en/agent-sdk/quickstart
+
+The SDK also supports authentication via third-party API providers:
+
+* **Amazon Bedrock**: set `CLAUDE_CODE_USE_BEDROCK=1` environment variable and configure AWS credentials
+* **Claude Platform on AWS**: set `CLAUDE_CODE_USE_ANTHROPIC_AWS=1` and `ANTHROPIC_AWS_WORKSPACE_ID`, then configure AWS credentials
+* **Google Cloud's Agent Platform**: set `CLAUDE_CODE_USE_VERTEX=1` environment variable and configure Google Cloud credentials
+* **Microsoft Foundry**: set `CLAUDE_CODE_USE_FOUNDRY=1` environment variable and configure Azure credentials
+
+See the setup guides for [Amazon Bedrock](https://code.claude.com/docs/en/amazon-bedrock.md), [Claude Platform on AWS](https://code.claude.com/docs/en/claude-platform-on-aws.md), [Google Cloud's Agent Platform](https://code.claude.com/docs/en/google-vertex-ai.md), or [Microsoft Foundry](https://code.claude.com/docs/en/microsoft-foundry.md) for details.
+
+--------------------------------
+
+### Set ANTHROPIC_API_KEY on macOS or Linux
+
+Source: https://code.claude.com/docs/en/agent-sdk/quickstart
+
+Set your API key as an environment variable in the shell where you'll run your agent. The SDK reads the key from the process environment and does not load .env files automatically.
+
+```bash
+export ANTHROPIC_API_KEY=your-api-key
+```
+
+--------------------------------
+
+### Set environment variables
+
+Source: https://code.claude.com/docs/en/agent-sdk/configuration
+
+The `env` option sets environment variables for the Claude Code process that runs your session. Whether your values replace the inherited environment or merge over it differs by language:
+
+* **TypeScript**: `env` replaces the subprocess environment
+* **Python**: the SDK merges your values over the inherited environment, and your values override the inherited ones
+
+In TypeScript, spread `process.env` into `env` to keep inherited variables such as `PATH`, `HOME`, and `ANTHROPIC_API_KEY`. When you leave `env` unset, the subprocess inherits your environment in both languages.
+
+The example routes API traffic through a gateway by setting `ANTHROPIC_BASE_URL`.
+
+The variables you pass can also configure Claude Code itself. For the variables the Claude Code process reads, see [Environment variables](https://code.claude.com/docs/en/env-vars.md). To tune API timeouts and stall detection this way, follow the Handle slow or stalled API responses section in the [TypeScript reference](https://code.claude.com/docs/en/agent-sdk/typescript.md#handle-slow-or-stalled-api-responses) or the [Python reference](https://code.claude.com/docs/en/agent-sdk/python.md#handle-slow-or-stalled-api-responses).
+
+--------------------------------
+
+### Behavior notes > Dual-write architecture
+
+Source: https://code.claude.com/docs/en/agent-sdk/session-storage
+
+If you set `CLAUDE_CONFIG_DIR` to a temp directory and sign in with a [claude.ai login](https://code.claude.com/docs/en/authentication.md#credential-management) or an [`apiKeyHelper`](https://code.claude.com/docs/en/settings-reference#apikeyhelper) in your user `settings.json`, the run fails with `Not logged in`. To authenticate the run, set a long-lived token, set an API key, or copy your config files:
+
+* **Long-lived token**: if you run the agent yourself under your own Claude subscription, set `CLAUDE_CODE_OAUTH_TOKEN` in `env` to a token from [`claude setup-token`](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token). You can only make model requests with that token, so your [claude.ai connectors](https://code.claude.com/docs/en/mcp.md#use-mcp-servers-from-claude-ai) aren't available in that run.
+* **API key**: set `ANTHROPIC_API_KEY` in `env`.
+* **Config files**: if you sign in through files in your usual config directory, such as OAuth credentials or an `apiKeyHelper` in your user `settings.json`, copy them into the temp directory.
+
+--------------------------------
+
+### Setup > 3. Set your API key > NOTE
+
+Source: https://code.claude.com/docs/en/agent-sdk/quickstart
+
+Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products, including agents built on the Claude Agent SDK. Use the API key authentication methods described in this document instead.

@@ -1,0 +1,14 @@
+=== upstream head ===
+d5b5e04c314d3452d357174d16d10dda34daa2d2
+=== merge base ===
+d5b5e04c314d3452d357174d16d10dda34daa2d2
+=== left/right commits ===
+< 609ec73 docs: record 0.1.2 release validation < 520ee62 fix: support Claude Code 2.1.328 and release 0.1.2 < f7f46d1 Release 0.1.1 < 99acddd fix: run cache-warming replays on a one-shot process so the session's Claude process is kept; test against pi 1.5.2 < 0ad5ed6 fix: stop Claude Code children from overwriting Pi's terminal title < 8d26edd fix: omit the thinking field for models that support neither mode < 063b3a3 fix: map Fable 5.2 from its predecessor's catalog entry < a89ea42 chore: mark the fixed apiKey placeholder for the publish secrets scan < 9239631 chore: publish as @timmyjl12/pi-claude-code (package metadata, npm install instructions) < 55f12d3 fix: shared status/model probes, bounded process and relay lifecycle < 4d213d0 test: run the suite on Node 26 and on Windows
+=== upstream-only count ===
+0
+
+=== literal upstream pull ===
+From https://github.com/earendil-works/pi-claude-code  * branch            main       -> FETCH_HEAD Already up to date.
+=== post-pull ancestry ===
+upstream/main: d5b5e04c314d3452d357174d16d10dda34daa2d2
+merge-base: d5b5e04c314d3452d357174d16d10dda34daa2d2
