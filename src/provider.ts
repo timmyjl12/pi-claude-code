@@ -1,7 +1,30 @@
-import { createProvider, type AuthContext, type ProviderEnv } from "@earendil-works/pi-ai";
-import { discoverClaudeModelsShared, getClaudeStatusShared, LOGIN_HINT, POWERSHELL_ENV } from "./claude-cli.ts";
+import {
+  createProvider,
+  type AuthContext,
+  type ModelsStoreEntry,
+  type ProviderEnv,
+  type RefreshModelsContext,
+} from "@earendil-works/pi-ai";
+import {
+  checkClaudeAvailabilityFast,
+  discoverClaudeModelsShared,
+  getClaudeStatusShared,
+  LOGIN_HINT,
+  POWERSHELL_ENV,
+} from "./claude-cli.ts";
 import { API_ID, CLAUDE_CODE_MODELS, modelFromDiscovery, PROVIDER_ID } from "./model-catalog.ts";
 import { streamClaudeCode } from "./stream.ts";
+
+const STORED_CATALOG_FRESH_MS = 30 * 60_000;
+
+function isStoredCatalogFresh(stored: Readonly<ModelsStoreEntry> | undefined): boolean {
+  if (!stored) return false;
+  const ownModels = stored.models.filter((model) => model.provider === PROVIDER_ID);
+  if (ownModels.length === 0) return false;
+  if (stored.checkedAt === undefined) return true;
+  const age = Date.now() - stored.checkedAt;
+  return age >= -60_000 && age < STORED_CATALOG_FRESH_MS;
+}
 
 const PROVIDER_ENV_NAMES = [
   "PI_CLAUDE_CODE_COMMAND",
@@ -39,7 +62,7 @@ export function createClaudeCodeProvider() {
     refresh: "claude-code-external",
     expires: Date.now() + 365 * 24 * 60 * 60 * 1_000,
   });
-  return createProvider({
+  const provider = createProvider({
     id: PROVIDER_ID,
     name: "Claude Code Subscription (Experimental)",
     baseUrl: "process://claude-code",
@@ -52,9 +75,9 @@ export function createClaudeCodeProvider() {
         async check({ ctx, signal }) {
           const providerEnv = await providerEnvironment(ctx);
           lastProviderEnv = providerEnv;
-          // Pi checks availability from many places at once; share one probe and accept a recent
-          // failure so a logged-out or missing install is not re-probed in a burst.
-          const status = await getClaudeStatusShared(claudeCodeEnv(), signal, { acceptCachedFailure: true });
+          // Startup check must remain process-free: rely on cached status or
+          // async PATH + credential/config presence without spawning the CLI.
+          const status = await checkClaudeAvailabilityFast(claudeCodeEnv(), signal);
           // Only report the provider as configured when Claude Code is
           // installed and logged in, so Pi hides its models otherwise.
           if (!status.available || !status.loggedIn) return undefined;
@@ -97,8 +120,8 @@ export function createClaudeCodeProvider() {
       },
     },
     models: CLAUDE_CODE_MODELS,
-    async fetchModels({ signal }) {
-      const models = (await discoverClaudeModelsShared(claudeCodeEnv(), signal)).map(modelFromDiscovery);
+    async fetchModels({ signal, force }) {
+      const models = (await discoverClaudeModelsShared(claudeCodeEnv(), signal, { force })).map(modelFromDiscovery);
       discoveredIds = new Set(models.map((model) => model.id));
       return models;
     },
@@ -111,6 +134,31 @@ export function createClaudeCodeProvider() {
       streamSimple: streamClaudeCode,
     },
   });
+
+  const baseRefreshModels = provider.refreshModels;
+  if (baseRefreshModels) {
+    provider.refreshModels = async (context: RefreshModelsContext): Promise<void> => {
+      context.signal.throwIfAborted();
+      const storedOwn = context.stored?.models.filter((model) => model.provider === PROVIDER_ID);
+      if (!context.allowNetwork) {
+        await baseRefreshModels(context);
+        if (!context.signal.aborted && storedOwn?.length) {
+          discoveredIds = new Set(storedOwn.map((model) => model.id));
+        }
+        return;
+      }
+      if (!context.force && isStoredCatalogFresh(context.stored)) {
+        await baseRefreshModels({ ...context, allowNetwork: false });
+        if (!context.signal.aborted && storedOwn?.length) {
+          discoveredIds = new Set(storedOwn.map((model) => model.id));
+        }
+        return;
+      }
+      await baseRefreshModels(context);
+    };
+  }
+
+  return provider;
 }
 
 export { API_ID, PROVIDER_ID };

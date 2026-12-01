@@ -396,27 +396,102 @@ export function streamClaudeCode(
       );
       const translator = new EventTranslator(model, output, stream);
 
-      stream.push({ type: "start", partial: output });
+      let requestModel = nativeModel(model.id);
+      let requestSystemPrompt = systemPrompt;
+      let requestFrames = frames;
+      let requestExtraBody = extraBody;
+      let requestBetas = nativeTranscript ? [NATIVE_TOOL_CHANGES_BETA] : undefined;
+      if (options?.onPayload) {
+        const initialPayload = {
+          model: requestModel,
+          systemPrompt: requestSystemPrompt,
+          frames: requestFrames,
+          extraBody: requestExtraBody,
+          ...(requestBetas ? { betas: requestBetas } : {}),
+        };
+        const replacement = await options.onPayload(initialPayload, model);
+        if (replacement && typeof replacement === "object" && !Array.isArray(replacement)) {
+          const record = replacement as Record<string, unknown>;
+          if (typeof record.model === "string") requestModel = record.model;
+          if (typeof record.systemPrompt === "string") requestSystemPrompt = record.systemPrompt;
+          if (Array.isArray(record.frames)) requestFrames = record.frames as typeof frames;
+          if (record.extraBody && typeof record.extraBody === "object" && !Array.isArray(record.extraBody)) {
+            requestExtraBody = record.extraBody as Record<string, unknown>;
+          }
+          if (Array.isArray(record.betas) && record.betas.every((beta) => typeof beta === "string")) {
+            requestBetas = record.betas as string[];
+          }
+        }
+      }
+
+      let started = false;
+      const ensureStarted = (): void => {
+        if (started) return;
+        started = true;
+        stream.push({ type: "start", partial: output });
+      };
+
+      let providerEventChain: Promise<void> | undefined;
+      let providerEventError: unknown;
+      const observeProviderEvent = (event: AnthropicStreamEvent): void => {
+        if (!options?.onProviderStreamEvent || providerEventError !== undefined) return;
+        const invoke = () => options.onProviderStreamEvent?.(event, model);
+        if (providerEventChain) {
+          providerEventChain = providerEventChain
+            .then(invoke)
+            .catch((error: unknown) => {
+              if (providerEventError === undefined) providerEventError = error;
+            });
+          return;
+        }
+        try {
+          const result = invoke();
+          if (result && typeof (result as PromiseLike<void>).then === "function") {
+            providerEventChain = Promise.resolve(result).catch((error: unknown) => {
+              if (providerEventError === undefined) providerEventError = error;
+            });
+          }
+        } catch (error) {
+          providerEventError = error;
+        }
+      };
+
       const response = await runClaudeRequest({
-        model: nativeModel(model.id),
+        model: requestModel,
         cwd: process.cwd(),
-        frames,
-        systemPrompt,
+        frames: requestFrames,
+        systemPrompt: requestSystemPrompt,
         manifest: preparedTools.manifest,
-        extraBody,
+        extraBody: requestExtraBody,
         signal: options?.signal,
         timeoutMs: options?.timeoutMs,
         env: options?.env,
         initialSystemMessages,
         nativeSystemInjections: nativeTranscript?.systemInjections,
-        betas: nativeTranscript ? [NATIVE_TOOL_CHANGES_BETA] : undefined,
+        betas: requestBetas,
         // A replay that must not touch continuation state (Pi's cache warming: the last request again, capped at
         // one output token) runs on a one-shot process. Its output cap changes the launch fingerprint, so in the
         // session's slot it would close the retained process and leave the next real turn to start another.
         sessionId:
           options?.cacheRetention === "none" || options?.disableContinuation ? undefined : options?.sessionId,
-        onEvent: (event) => translator.event(event),
+        onStart: () => {
+          ensureStarted();
+        },
+        onResponse: options?.onResponse
+          ? async (providerResponse) => {
+              ensureStarted();
+              await options.onResponse?.(providerResponse, model);
+            }
+          : undefined,
+        onEvent: (event) => {
+          ensureStarted();
+          observeProviderEvent(event);
+          translator.event(event);
+        },
       });
+      await providerEventChain;
+      if (providerEventError !== undefined) throw providerEventError;
+      ensureStarted();
       translator.finish(response.message, response.usage, response.initialSystemMessages);
       output.providerThinkingLevel = options?.reasoning;
       output.diagnostics = [

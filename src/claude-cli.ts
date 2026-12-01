@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants, existsSync } from "node:fs";
-import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { registerSessionResourceCleanup } from "@earendil-works/pi-ai";
-import { TurnRelay } from "./turn-relay.ts";
+import { TurnRelay, type TurnRelayResponseInfo } from "./turn-relay.ts";
 import { usageCreditsAllowed, usageCreditsChargeError, type RateLimitInfo } from "./billing.ts";
 import { envFlagEnabled } from "./env.ts";
 import type { DiscoveredClaudeModel } from "./model-catalog.ts";
@@ -62,6 +62,8 @@ export interface RunClaudeInput {
   nativeSystemInjections?: NativeSystemInjection[];
   /** Beta features appended to Claude Code's own request header by the turn relay. */
   betas?: string[];
+  onStart?: () => void | Promise<void>;
+  onResponse?: (response: TurnRelayResponseInfo) => void | Promise<void>;
   onEvent?: (event: AnthropicStreamEvent) => void;
   /** Pi session whose linear continuation may reuse a warm Claude process. */
   sessionId?: string;
@@ -112,15 +114,25 @@ async function executable(path: string): Promise<boolean> {
 function commandCandidates(command: string, env: Record<string, string | undefined>): string[] {
   if (isAbsolute(command) || command.includes("/") || command.includes("\\")) return [resolve(command)];
 
+  const hasWindowsExtension = process.platform === "win32" && extname(command) !== "";
   const extensions =
     process.platform === "win32"
-      ? (envValue(env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";").flatMap((suffix) => [suffix, suffix.toLowerCase()])
+      ? hasWindowsExtension
+        ? [""]
+        : [
+            ...new Set(
+              (envValue(env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD")
+                .split(";")
+                .map((suffix) => suffix.trim().toLowerCase())
+                .filter(Boolean),
+            ),
+          ]
       : [""];
   const candidates: string[] = [];
   for (const directory of (envValue(env, "PATH") || "").split(delimiter)) {
     if (!directory) continue;
     for (const suffix of extensions) {
-      candidates.push(join(directory, process.platform === "win32" && extname(command) ? command : command + suffix));
+      candidates.push(join(directory, command + suffix));
     }
   }
   return candidates;
@@ -135,6 +147,8 @@ export async function resolveClaudeExecutable(
   return undefined;
 }
 
+const powerShellCache = new Map<string, string>();
+
 /**
  * PowerShell host for a configured `.ps1` command. Noninteractive and
  * deterministic: an explicit override wins, then PowerShell 7 (`pwsh`) because
@@ -144,11 +158,19 @@ export async function resolveClaudeExecutable(
 function resolvePowerShell(env: Record<string, string | undefined>): string {
   const configured = envValue(env, POWERSHELL_ENV)?.trim();
   if (configured) return configured;
+  const cacheKey = JSON.stringify([envValue(env, "PATH"), envValue(env, "PATHEXT")]);
+  const cached = powerShellCache.get(cacheKey);
+  if (cached) return cached;
   for (const command of ["pwsh", "powershell"]) {
     const candidate = commandCandidates(command, env).find((path) => existsSync(path));
-    if (candidate) return candidate;
+    if (candidate) {
+      remember(powerShellCache, cacheKey, candidate);
+      return candidate;
+    }
   }
-  return "powershell.exe";
+  const fallback = "powershell.exe";
+  remember(powerShellCache, cacheKey, fallback);
+  return fallback;
 }
 
 function claudeEnvironment(env: Record<string, string | undefined>): Record<string, string> {
@@ -175,7 +197,7 @@ export async function captureProcess(
   timeoutMs = 20_000,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   signal?.throwIfAborted();
-  const child = spawnCommand(command, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = trackChild(spawnCommand(command, args, { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }));
   let stdout = "";
   let stderr = "";
   child.stdout?.setEncoding("utf8");
@@ -186,6 +208,7 @@ export async function captureProcess(
   const abort = () => killProcessTree(child);
   signal?.addEventListener("abort", abort, { once: true });
   const timer = setTimeout(abort, timeoutMs);
+  timer.unref?.();
   try {
     const code = await childExit(child);
     signal?.throwIfAborted();
@@ -309,20 +332,71 @@ function remember<V>(map: Map<string, V>, key: string, value: V): void {
   }
 }
 
-/** Wait for shared work, but let this caller stop waiting without cancelling it for the others. */
-function untilSettledOrAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return work;
-  signal.throwIfAborted();
+interface SharedFlight<T> {
+  promise: Promise<T>;
+  controller: AbortController;
+  waiters: number;
+}
+
+/**
+ * Join or start a shared probe flight. Individual callers can abort without
+ * cancelling the probe for other waiters; once all shared waiters abort, the
+ * underlying probe signal is aborted so its child process terminates promptly.
+ */
+function joinSharedFlight<T>(
+  flights: Map<string, SharedFlight<T>>,
+  key: string,
+  signal: AbortSignal | undefined,
+  start: (flightSignal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  signal?.throwIfAborted();
+  let flight = flights.get(key);
+  if (!flight) {
+    const controller = new AbortController();
+    const created: SharedFlight<T> = {
+      controller,
+      waiters: 0,
+      promise: Promise.resolve() as Promise<T>,
+    };
+    const started = start(controller.signal);
+    created.promise = started;
+    flights.set(key, created);
+    const settle = (): void => {
+      if (flights.get(key) === created) flights.delete(key);
+    };
+    started.then(settle, settle);
+    flight = created;
+  }
+  flight.waiters += 1;
+  if (!signal) return flight.promise;
+  const activeFlight = flight;
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+    let done = false;
+    const onAbort = () => {
+      if (done) return;
+      done = true;
+      activeFlight.waiters -= 1;
+      const reason = signal.reason ?? new DOMException("aborted", "AbortError");
+      if (activeFlight.waiters <= 0) {
+        if (flights.get(key) === activeFlight) flights.delete(key);
+        activeFlight.controller.abort(reason);
+      }
+      reject(reason);
+    };
     signal.addEventListener("abort", onAbort, { once: true });
-    work.then(
+    activeFlight.promise.then(
       (value) => {
+        if (done) return;
+        done = true;
         signal.removeEventListener("abort", onAbort);
+        activeFlight.waiters -= 1;
         resolve(value);
       },
       (error: unknown) => {
+        if (done) return;
+        done = true;
         signal.removeEventListener("abort", onAbort);
+        activeFlight.waiters -= 1;
         reject(error);
       },
     );
@@ -330,16 +404,113 @@ function untilSettledOrAborted<T>(work: Promise<T>, signal?: AbortSignal): Promi
 }
 
 const statusCache = new Map<string, { status: ClaudeStatus; expires: number }>();
-const statusFlights = new Map<string, Promise<ClaudeStatus>>();
+const statusFlights = new Map<string, SharedFlight<ClaudeStatus>>();
 const discoveryCache = new Map<string, { models?: DiscoveredClaudeModel[]; error?: unknown; expires: number }>();
-const discoveryFlights = new Map<string, Promise<DiscoveredClaudeModel[]>>();
+const discoveryFlights = new Map<string, SharedFlight<DiscoveredClaudeModel[]>>();
 
 /** Forget every shared probe result (tests, and after the user changes their Claude Code setup). */
 export function resetClaudeProbeCaches(): void {
+  for (const flight of statusFlights.values()) flight.controller.abort(new DOMException("reset", "AbortError"));
+  for (const flight of discoveryFlights.values()) flight.controller.abort(new DOMException("reset", "AbortError"));
   statusCache.clear();
   statusFlights.clear();
   discoveryCache.clear();
   discoveryFlights.clear();
+  readyStatusCache.clear();
+  powerShellCache.clear();
+}
+
+async function readJsonObject(path: string): Promise<Record<string, unknown> | undefined> {
+  try {
+    const raw = await readFile(path, "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Process-free availability check for startup `auth.check()`. Uses any fresh
+ * cached `getClaudeStatusShared` answer first; otherwise checks executable
+ * presence on PATH plus lightweight Claude Code credential/config markers
+ * without spawning a CLI child process.
+ */
+export async function checkClaudeAvailabilityFast(
+  envInput: Record<string, string | undefined> = process.env,
+  signal?: AbortSignal,
+): Promise<ClaudeStatus> {
+  signal?.throwIfAborted();
+  const env = claudeEnvironment(envInput);
+  const key = environmentKey(env);
+  const cached = statusCache.get(key);
+  if (cached && cached.expires > Date.now()) {
+    return cached.status;
+  }
+
+  const command = await resolveClaudeExecutable(env);
+  signal?.throwIfAborted();
+  if (!command) {
+    return { available: false, loggedIn: false, subscription: false, detail: INSTALL_HINT };
+  }
+
+  if (envValue(env, "CLAUDE_CODE_OAUTH_TOKEN")?.trim()) {
+    return { available: true, loggedIn: true, subscription: true, authMethod: "oauth_token", command };
+  }
+
+  const explicitConfigDir = envValue(env, "CLAUDE_CONFIG_DIR")?.trim();
+  const home = envValue(env, "HOME") ?? envValue(env, "USERPROFILE") ?? homedir();
+  const configDir = explicitConfigDir || join(home, ".claude");
+
+  const credentials = await readJsonObject(join(configDir, ".credentials.json"));
+  signal?.throwIfAborted();
+  const oauth = credentials?.claudeAiOauth;
+  if (oauth && typeof oauth === "object" && !Array.isArray(oauth)) {
+    const record = oauth as Record<string, unknown>;
+    if (record.accessToken || record.refreshToken) {
+      const plan = typeof record.subscriptionType === "string" ? record.subscriptionType : undefined;
+      return {
+        available: true,
+        loggedIn: true,
+        subscription: true,
+        authMethod: "claude.ai",
+        plan,
+        command,
+      };
+    }
+  }
+
+  const configCandidates = explicitConfigDir
+    ? [join(configDir, ".claude.json")]
+    : [join(configDir, ".claude.json"), join(home, ".claude.json")];
+  for (const candidate of configCandidates) {
+    const config = await readJsonObject(candidate);
+    signal?.throwIfAborted();
+    const account = config?.oauthAccount;
+    if (account && typeof account === "object" && !Array.isArray(account)) {
+      const record = account as Record<string, unknown>;
+      const plan = typeof record.subscriptionType === "string" ? record.subscriptionType : undefined;
+      return {
+        available: true,
+        loggedIn: true,
+        subscription: true,
+        authMethod: "claude.ai",
+        plan,
+        command,
+      };
+    }
+  }
+
+  // An explicit custom command (e.g., wrapper or test shim) without an explicit
+  // unauthenticated config directory is treated as configured here; requests
+  // still run the authoritative `claude auth status` check before spawning.
+  if (envValue(env, "PI_CLAUDE_CODE_COMMAND")?.trim() && !explicitConfigDir) {
+    return { available: true, loggedIn: true, subscription: true, command };
+  }
+
+  return { available: true, loggedIn: false, subscription: false, command, detail: LOGIN_HINT };
 }
 
 /**
@@ -360,22 +531,15 @@ export async function getClaudeStatusShared(
     const usable = cached.status.available && cached.status.loggedIn;
     if (usable || options.acceptCachedFailure) return cached.status;
   }
-  let flight = statusFlights.get(key);
-  if (!flight) {
-    // The shared probe is bounded by captureProcess's own timeout, not by any one caller's signal.
-    const started: Promise<ClaudeStatus> = getClaudeStatus(env).then((status) => {
-      const usable = status.available && status.loggedIn;
-      remember(statusCache, key, { status, expires: Date.now() + (usable ? STATUS_TTL_MS : STATUS_FAILURE_TTL_MS) });
+  return joinSharedFlight(statusFlights, key, signal, (flightSignal) =>
+    getClaudeStatus(env, flightSignal).then((status) => {
+      if (!flightSignal.aborted) {
+        const usable = status.available && status.loggedIn;
+        remember(statusCache, key, { status, expires: Date.now() + (usable ? STATUS_TTL_MS : STATUS_FAILURE_TTL_MS) });
+      }
       return status;
-    });
-    flight = started;
-    statusFlights.set(key, started);
-    const settle = (): void => {
-      if (statusFlights.get(key) === started) statusFlights.delete(key);
-    };
-    started.then(settle, settle);
-  }
-  return untilSettledOrAborted(flight, signal);
+    }),
+  );
 }
 
 const READY_STATUS_TTL_MS = 60_000;
@@ -426,6 +590,7 @@ export async function discoverClaudeModels(
   const env = processEnvironment(envInput, {}, "discovery");
   const command = await resolveClaudeExecutable(env);
   if (!command) throw new Error(INSTALL_HINT);
+  signal?.throwIfAborted();
 
   const args = [
     "-p",
@@ -450,13 +615,16 @@ export async function discoverClaudeModels(
     "--mcp-config",
     JSON.stringify({ mcpServers: {} }),
   ];
-  const child = spawnCommand(command, args, {
-    cwd: process.cwd(),
-    env,
-    detached: process.platform !== "win32",
-    windowsHide: true,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+  const child = trackChild(
+    spawnCommand(command, args, {
+      cwd: process.cwd(),
+      env,
+      detached: process.platform !== "win32",
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    }),
+  );
+  child.stdin?.on("error", () => undefined);
   let stderr = "";
   child.stderr?.setEncoding("utf8");
   child.stderr?.on("data", (chunk: string) => (stderr = (stderr + chunk).slice(-65_536)));
@@ -468,6 +636,7 @@ export async function discoverClaudeModels(
     timedOut = true;
     killProcessTree(child);
   }, timeoutMs);
+  timer.unref?.();
 
   const requestId = `pi-models-${Date.now()}`;
   child.stdin?.write(
@@ -522,34 +691,33 @@ export async function discoverClaudeModels(
 export async function discoverClaudeModelsShared(
   envInput: Record<string, string | undefined> = process.env,
   signal?: AbortSignal,
+  options: { force?: boolean } = {},
 ): Promise<DiscoveredClaudeModel[]> {
   signal?.throwIfAborted();
   const key = environmentKey(claudeEnvironment(envInput));
-  const cached = discoveryCache.get(key);
-  if (cached && cached.expires > Date.now()) {
-    if (cached.models) return cached.models;
-    throw cached.error;
+  if (!options.force) {
+    const cached = discoveryCache.get(key);
+    if (cached && cached.expires > Date.now()) {
+      if (cached.models) return cached.models;
+      throw cached.error;
+    }
   }
-  let flight = discoveryFlights.get(key);
-  if (!flight) {
-    const started: Promise<DiscoveredClaudeModel[]> = discoverClaudeModels(envInput).then(
+  return joinSharedFlight(discoveryFlights, key, signal, (flightSignal) =>
+    discoverClaudeModels(envInput, flightSignal).then(
       (models) => {
-        remember(discoveryCache, key, { models, expires: Date.now() + DISCOVERY_TTL_MS });
+        if (!flightSignal.aborted) {
+          remember(discoveryCache, key, { models, expires: Date.now() + DISCOVERY_TTL_MS });
+        }
         return models;
       },
       (error: unknown) => {
-        remember(discoveryCache, key, { error, expires: Date.now() + DISCOVERY_FAILURE_TTL_MS });
+        if (!flightSignal.aborted) {
+          remember(discoveryCache, key, { error, expires: Date.now() + DISCOVERY_FAILURE_TTL_MS });
+        }
         throw error;
       },
-    );
-    flight = started;
-    discoveryFlights.set(key, started);
-    const settle = (): void => {
-      if (discoveryFlights.get(key) === started) discoveryFlights.delete(key);
-    };
-    started.then(settle, settle);
-  }
-  return untilSettledOrAborted(flight, signal);
+    ),
+  );
 }
 
 // cmd.exe reparses the whole `/c` string, so tokens need cmd-level escaping in
@@ -629,24 +797,96 @@ function childExit(child: ChildProcess): Promise<number> {
   });
 }
 
-export function killProcessTree(child: ChildProcess): void {
-  if (child.exitCode !== null || child.pid === undefined) return;
-  if (process.platform === "win32") {
-    const killer = spawn("taskkill", ["/F", "/T", "/PID", String(child.pid)], {
-      stdio: "ignore",
-      windowsHide: true,
-    });
-    killer.unref();
-    return;
-  }
-  try {
-    process.kill(-child.pid, "SIGKILL");
-  } catch {
-    try {
-      child.kill("SIGKILL");
-    } catch {
-      // It exited between the checks.
+const activeChildren = new Set<ChildProcess>();
+let exitHandlerInstalled = false;
+
+const onProcessExit = (): void => {
+  exitHandlerInstalled = false;
+  for (const child of activeChildren) {
+    if (child.exitCode !== null || child.pid === undefined) continue;
+    if (process.platform === "win32") {
+      try {
+        spawnSync("taskkill", ["/F", "/T", "/PID", String(child.pid)], {
+          stdio: "ignore",
+          windowsHide: true,
+          timeout: 2_000,
+        });
+      } catch {
+        // Best-effort synchronous teardown during process exit.
+      }
+    } else {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // It exited between the checks.
+        }
+      }
     }
+  }
+  activeChildren.clear();
+};
+
+function syncExitHandler(): void {
+  if (activeChildren.size > 0 && !exitHandlerInstalled) {
+    exitHandlerInstalled = true;
+    process.once("exit", onProcessExit);
+  } else if (activeChildren.size === 0 && exitHandlerInstalled) {
+    exitHandlerInstalled = false;
+    process.off("exit", onProcessExit);
+  }
+}
+
+function trackChild(child: ChildProcess): ChildProcess {
+  activeChildren.add(child);
+  syncExitHandler();
+  const untrack = () => {
+    if (!activeChildren.delete(child)) return;
+    syncExitHandler();
+  };
+  child.once("exit", untrack);
+  child.once("close", untrack);
+  child.once("error", untrack);
+  return child;
+}
+
+function destroyChildStdio(child: ChildProcess): void {
+  child.stdin?.destroy();
+  child.stdout?.destroy();
+  child.stderr?.destroy();
+}
+
+export function killProcessTree(child: ChildProcess): void {
+  try {
+    if (child.exitCode !== null || child.pid === undefined) return;
+    if (process.platform === "win32") {
+      const killer = spawn("taskkill", ["/F", "/T", "/PID", String(child.pid)], {
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      killer.on("error", () => {
+        try {
+          child.kill();
+        } catch {
+          // It exited between the checks.
+        }
+      });
+      killer.unref();
+      return;
+    }
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // It exited between the checks.
+      }
+    }
+  } finally {
+    destroyChildStdio(child);
   }
 }
 
@@ -730,7 +970,10 @@ export class AsyncQueue<T> {
       this.timeoutMs = timeoutMs;
     }
     if (this.idleTimer) this.idleTimer.refresh();
-    else this.idleTimer = setTimeout(this.onIdleTimeout, timeoutMs);
+    else {
+      this.idleTimer = setTimeout(this.onIdleTimeout, timeoutMs);
+      this.idleTimer.unref?.();
+    }
   }
 
   private takeWaiter(): QueueWaiter<T> | undefined {
@@ -791,13 +1034,41 @@ function processEnvironment(
 }
 
 /** Writes a frame stamped with a fresh uuid, which Claude Code echoes back on that frame's result. */
-async function writeFrame(child: ChildProcess, frame: NativeFrame): Promise<string> {
-  if (!child.stdin?.writable) throw new Error("Claude Code stdin closed during history replay");
+export async function writeFrame(child: ChildProcess, frame: NativeFrame, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
+  const stdin = child.stdin;
+  if (!stdin?.writable || stdin.destroyed) throw new Error("Claude Code stdin closed during history replay");
   const uuid = randomUUID();
-  if (!child.stdin.write(`${JSON.stringify({ ...frame, uuid })}\n`)) {
+  if (!stdin.write(`${JSON.stringify({ ...frame, uuid })}\n`)) {
     await new Promise<void>((resolve, reject) => {
-      child.stdin!.once("drain", resolve);
-      child.stdin!.once("error", reject);
+      const cleanup = () => {
+        stdin.off("drain", onDrain);
+        stdin.off("error", onError);
+        stdin.off("close", onClose);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const onDrain = () => {
+        cleanup();
+        resolve();
+      };
+      const onError = (error: Error) => {
+        cleanup();
+        reject(error);
+      };
+      const onClose = () => {
+        cleanup();
+        reject(new Error("Claude Code stdin closed during history replay"));
+      };
+      const onAbort = () => {
+        cleanup();
+        reject(signal?.reason ?? new DOMException("Claude Code request aborted", "AbortError"));
+      };
+      stdin.once("drain", onDrain);
+      stdin.once("error", onError);
+      stdin.once("close", onClose);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      if (stdin.destroyed || !stdin.writable) onClose();
+      else if (signal?.aborted) onAbort();
     });
   }
   return uuid;
@@ -1165,6 +1436,37 @@ function launchPlan(input: RunClaudeInput): ClaudeLaunchPlan {
   };
 }
 
+const CLOSE_TIMEOUT_MS = 5_000;
+const RELAY_SETTLE_GRACE_MS = 2_000;
+
+async function settleRelay(relay: TurnRelay, signal?: AbortSignal, graceMs = RELAY_SETTLE_GRACE_MS): Promise<void> {
+  const settled = relay.settled();
+  let timer: NodeJS.Timeout | undefined;
+  let onAbort: (() => void) | undefined;
+  const bounded = new Promise<void>((resolve) => {
+    const trip = () => {
+      relay.abort();
+      resolve();
+    };
+    timer = setTimeout(trip, graceMs);
+    timer.unref?.();
+    if (signal) {
+      if (signal.aborted) {
+        trip();
+        return;
+      }
+      onAbort = trip;
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+  });
+  try {
+    await Promise.race([settled, bounded]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+  }
+}
+
 class ClaudeProcess {
   busy = false;
   readonly createdAt = Date.now();
@@ -1248,15 +1550,19 @@ class ClaudeProcess {
         JSON.stringify(mcp),
       ];
 
-      child = spawnCommand(command, args, {
-        // Claude Code tells the model its process cwd. Keep transport files
-        // private while exposing Pi's real working directory to the model.
-        cwd: input.cwd ?? process.cwd(),
-        env,
-        detached: process.platform !== "win32",
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "pipe"],
-      });
+      input.signal?.throwIfAborted();
+      child = trackChild(
+        spawnCommand(command, args, {
+          // Claude Code tells the model its process cwd. Keep transport files
+          // private while exposing Pi's real working directory to the model.
+          cwd: input.cwd ?? process.cwd(),
+          env,
+          detached: process.platform !== "win32",
+          windowsHide: true,
+          stdio: ["pipe", "pipe", "pipe"],
+        }),
+      );
+      child.stdin?.on("error", () => undefined);
       const queue = new AsyncQueue<NativeOutputEvent>();
       const reader = createInterface({ input: child.stdout!, crlfDelay: Infinity });
       const readTask = (async () => {
@@ -1344,7 +1650,13 @@ class ClaudeProcess {
     input.signal?.throwIfAborted();
 
     let sawMessageStop = false;
+    let notifiedResponse = false;
     this.delivered = false;
+    const notifyResponseOnce = async (info: TurnRelayResponseInfo): Promise<void> => {
+      if (notifiedResponse) return;
+      notifiedResponse = true;
+      await input.onResponse?.(info);
+    };
     const deliver = (event: AnthropicStreamEvent) => {
       this.delivered = true;
       if (event.type === "message_stop") sawMessageStop = true;
@@ -1354,6 +1666,7 @@ class ClaudeProcess {
       deliver,
       (body) => rewriteInitialRequest(body, input.frames, input.initialSystemMessages, input.nativeSystemInjections),
       input.betas,
+      notifyResponseOnce,
     );
 
     const abort = () => {
@@ -1368,9 +1681,11 @@ class ClaudeProcess {
     let rateLimit: RateLimitInfo | undefined;
 
     try {
+      await input.onStart?.();
+      input.signal?.throwIfAborted();
       const frames = continuation ? input.frames.slice(-1) : input.frames;
       for (const frame of frames) {
-        const uuid = await writeFrame(this.child, frame);
+        const uuid = await writeFrame(this.child, frame, input.signal);
         if (frame.shouldQuery === false) {
           for (;;) {
             const event = await this.queue.next(input.signal, this.timeoutMs);
@@ -1402,11 +1717,15 @@ class ClaudeProcess {
         } else if (event.type === "rate_limit_event") {
           if (event.rate_limit_info && typeof event.rate_limit_info === "object") rateLimit = event.rate_limit_info;
         } else if (event.type === "stream_event" && !this.relay.used) {
+          if (!notifiedResponse) await notifyResponseOnce({ status: 0, headers: {} });
           deliver(event.event);
         }
       }
-      await this.relay.settled();
+      await settleRelay(this.relay, input.signal);
       input.signal?.throwIfAborted();
+      if (!this.relay.used && !notifiedResponse) {
+        await notifyResponseOnce({ status: 0, headers: {} });
+      }
 
       let message: NativeMessage | undefined;
       if (this.relay.used) {
@@ -1491,7 +1810,19 @@ class ClaudeProcess {
 
   async close(): Promise<void> {
     this.closeNow();
-    await Promise.allSettled([this.readTask, this.exitOutcome, this.relay.close()]);
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, CLOSE_TIMEOUT_MS);
+      timer.unref?.();
+    });
+    try {
+      await Promise.race([
+        Promise.allSettled([this.readTask, this.exitOutcome, this.relay.close()]),
+        deadline,
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     try {
       await rm(this.root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
     } catch {
@@ -1506,6 +1837,7 @@ class ClaudeProcess {
     this.clearExpiryTimer();
     this.relay.abort();
     if (this.child.exitCode === null) killProcessTree(this.child);
+    else destroyChildStdio(this.child);
   }
 
   private async exitError(fallback: string): Promise<Error> {
@@ -1643,8 +1975,14 @@ async function acquireProcess(
   }
 
   worker.busy = true;
+  let cancelled = false;
   const evictedWorkers: ClaudeProcess[] = [];
   const retained = await withManagerLock(() => {
+    if (reservation?.cancelled) {
+      cancelled = true;
+      if (sessionId && processReservations.get(sessionId) === reservation) processReservations.delete(sessionId);
+      return false;
+    }
     const ownsReservation =
       !!sessionId &&
       !!reservation &&
@@ -1662,6 +2000,13 @@ async function acquireProcess(
     processCache.set(sessionId!, worker);
     return true;
   });
+  if (cancelled) {
+    reservation?.complete(worker);
+    await worker.close();
+    throw input.signal?.aborted
+      ? (input.signal.reason ?? new DOMException("Claude Code request aborted", "AbortError"))
+      : new Error("Claude Code process closed during startup");
+  }
   reservation?.complete(worker);
   try {
     await Promise.all(evictedWorkers.map((worker) => worker.close()));
@@ -1697,6 +2042,12 @@ export async function closeClaudeProcesses(sessionId?: string): Promise<void> {
       await reservation.worker?.close();
     }),
   ]);
+  if (!sessionId) {
+    for (const child of [...activeChildren]) {
+      killProcessTree(child);
+    }
+    syncExitHandler();
+  }
 }
 
 /** Test/debug visibility without exposing child processes themselves. */
@@ -1704,9 +2055,28 @@ export function cachedClaudeProcessCount(): number {
   return processCache.size;
 }
 
-registerSessionResourceCleanup((sessionId) => {
-  void closeClaudeProcesses(sessionId);
-});
+let unregisterSessionCleanup: (() => void) | undefined;
+
+/**
+ * Register Pi's per-session resource cleanup callback and return an idempotent
+ * disposer. Re-registering replaces any prior registration from this module so
+ * `/reload` never accumulates leaked global callbacks.
+ */
+export function registerClaudeProcessCleanup(): () => void {
+  unregisterSessionCleanup?.();
+  const unregister = registerSessionResourceCleanup((sessionId) => {
+    void closeClaudeProcesses(sessionId);
+  });
+  unregisterSessionCleanup = unregister;
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    unregister();
+    if (unregisterSessionCleanup === unregister) unregisterSessionCleanup = undefined;
+    syncExitHandler();
+  };
+}
 
 export async function runClaudeRequest(input: RunClaudeInput): Promise<RunClaudeOutput> {
   input.signal?.throwIfAborted();

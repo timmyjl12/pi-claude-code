@@ -139,6 +139,20 @@ export function describeFailure(error: unknown): string {
   return text;
 }
 
+export interface TurnRelayResponseInfo {
+  status: number;
+  headers: Record<string, string>;
+}
+
+function flattenResponseHeaders(headers: http.IncomingHttpHeaders): Record<string, string> {
+  const flat: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (value === undefined) continue;
+    flat[name] = Array.isArray(value) ? value.join(", ") : value;
+  }
+  return flat;
+}
+
 export class TurnRelay {
   capture: AnthropicCapture;
   used = false;
@@ -162,6 +176,7 @@ export class TurnRelay {
   private baseUrl?: string;
   private transformRequest?: (body: Buffer) => Buffer;
   private requestBetas: string[] = [];
+  private onResponse?: (response: TurnRelayResponseInfo) => void | Promise<void>;
 
   constructor(
     upstream = "https://api.anthropic.com",
@@ -169,6 +184,7 @@ export class TurnRelay {
     onEvent?: (event: AnthropicStreamEvent) => void,
     transformRequest?: (body: Buffer) => Buffer,
     requestBetas: string[] = [],
+    onResponse?: (response: TurnRelayResponseInfo) => void | Promise<void>,
   ) {
     this.upstream = new URL(upstream);
     const loopback = ["127.0.0.1", "::1", "localhost"].includes(this.upstream.hostname);
@@ -184,6 +200,7 @@ export class TurnRelay {
     this.capture = new AnthropicCapture(onEvent);
     this.transformRequest = transformRequest;
     this.requestBetas = requestBetas;
+    this.onResponse = onResponse;
     this.server = http.createServer((request, response) => {
       const operation = this.handle(request, response).finally(() => this.active.delete(operation));
       this.active.add(operation);
@@ -195,6 +212,7 @@ export class TurnRelay {
     onEvent?: (event: AnthropicStreamEvent) => void,
     transformRequest?: (body: Buffer) => Buffer,
     requestBetas: string[] = [],
+    onResponse?: (response: TurnRelayResponseInfo) => void | Promise<void>,
   ): void {
     if (this.closed) throw new Error("Claude Code turn relay is closed");
     if (this.active.size > 0) throw new Error("Claude Code turn relay still has an active request");
@@ -210,6 +228,7 @@ export class TurnRelay {
     this.requestBody = undefined;
     this.transformRequest = transformRequest;
     this.requestBetas = requestBetas;
+    this.onResponse = onResponse;
     this.cancelled = false;
   }
 
@@ -217,6 +236,7 @@ export class TurnRelay {
   finishTurn(): void {
     this.originalRequestBody = undefined;
     this.requestBody = undefined;
+    this.onResponse = undefined;
     if (this.cancelled) return;
     this.cancelled = true;
     for (const socket of this.sockets) socket.destroy(new Error("Claude Code request aborted"));
@@ -230,6 +250,7 @@ export class TurnRelay {
       this.server.once("error", onError);
       this.server.listen(0, "127.0.0.1", () => {
         this.server.off("error", onError);
+        this.server.unref();
         resolve();
       });
     });
@@ -290,6 +311,7 @@ export class TurnRelay {
     this.sockets.add(response);
 
     let upstreamRequest: http.ClientRequest | undefined;
+    let upstreamResponseRef: http.IncomingMessage | undefined;
     try {
       const originalBody = await this.readBody(request);
       this.originalRequestBody = originalBody;
@@ -327,16 +349,38 @@ export class TurnRelay {
         timeout: this.timeoutMs,
       });
       this.sockets.add(upstreamRequest);
+      upstreamRequest.on("timeout", () => {
+        const timeoutError = new Error("Claude Code upstream request timed out");
+        upstreamRequest?.destroy(timeoutError);
+        upstreamResponseRef?.destroy(timeoutError);
+      });
 
       const upstreamResponse = await new Promise<http.IncomingMessage>((resolve, reject) => {
-        upstreamRequest!.once("response", resolve);
-        upstreamRequest!.once("error", reject);
+        const onResponse = (res: http.IncomingMessage) => {
+          upstreamRequest!.off("error", onError);
+          upstreamRequest!.on("error", () => undefined);
+          resolve(res);
+        };
+        const onError = (error: Error) => {
+          upstreamRequest!.off("response", onResponse);
+          reject(error);
+        };
+        upstreamRequest!.once("response", onResponse);
+        upstreamRequest!.once("error", onError);
         upstreamRequest!.end(body);
       });
+      upstreamResponseRef = upstreamResponse;
       this.sockets.add(upstreamResponse);
       this.status = upstreamResponse.statusCode;
       this.requestId =
         String(upstreamResponse.headers["request-id"] ?? upstreamResponse.headers["x-request-id"] ?? "") || undefined;
+
+      if (this.onResponse) {
+        await this.onResponse({
+          status: upstreamResponse.statusCode ?? 0,
+          headers: flattenResponseHeaders(upstreamResponse.headers),
+        });
+      }
 
       const responseHeaders: http.OutgoingHttpHeaders = {};
       for (const [name, value] of Object.entries(upstreamResponse.headers)) {
@@ -375,6 +419,7 @@ export class TurnRelay {
       else response.destroy();
     } finally {
       if (upstreamRequest) this.sockets.delete(upstreamRequest);
+      if (upstreamResponseRef) this.sockets.delete(upstreamResponseRef);
       this.sockets.delete(request);
       this.sockets.delete(response);
       upstreamRequest?.destroy();
