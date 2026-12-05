@@ -800,13 +800,17 @@ function childExit(child: ChildProcess): Promise<number> {
 const activeChildren = new Set<ChildProcess>();
 let exitHandlerInstalled = false;
 
+function getTaskkillPath(): string {
+  return join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe");
+}
+
 const onProcessExit = (): void => {
   exitHandlerInstalled = false;
   for (const child of activeChildren) {
-    if (child.exitCode !== null || child.pid === undefined) continue;
+    if (child.pid === undefined) continue;
     if (process.platform === "win32") {
       try {
-        spawnSync("taskkill", ["/F", "/T", "/PID", String(child.pid)], {
+        spawnSync(getTaskkillPath(), ["/F", "/T", "/PID", String(child.pid)], {
           stdio: "ignore",
           windowsHide: true,
           timeout: 2_000,
@@ -814,7 +818,7 @@ const onProcessExit = (): void => {
       } catch {
         // Best-effort synchronous teardown during process exit.
       }
-    } else {
+    } else if (child.exitCode === null) {
       try {
         process.kill(-child.pid, "SIGKILL");
       } catch {
@@ -846,7 +850,8 @@ function trackChild(child: ChildProcess): ChildProcess {
     if (!activeChildren.delete(child)) return;
     syncExitHandler();
   };
-  child.once("exit", untrack);
+  // Untrack on "close" (not "exit") so wrapper shells (.cmd) that exit while child
+  // processes (e.g. inert-mcp.mjs) still hold stdio remain eligible for tree-kill.
   child.once("close", untrack);
   child.once("error", untrack);
   return child;
@@ -858,24 +863,43 @@ function destroyChildStdio(child: ChildProcess): void {
   child.stderr?.destroy();
 }
 
-export function killProcessTree(child: ChildProcess): void {
+export function killProcessTree(child: ChildProcess): Promise<void> {
   try {
-    if (child.exitCode !== null || child.pid === undefined) return;
+    if (child.pid === undefined) return Promise.resolve();
     if (process.platform === "win32") {
-      const killer = spawn("taskkill", ["/F", "/T", "/PID", String(child.pid)], {
-        stdio: "ignore",
-        windowsHide: true,
-      });
-      killer.on("error", () => {
+      return new Promise<void>((resolveKill) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          resolveKill();
+        };
         try {
-          child.kill();
+          const killer = spawn(getTaskkillPath(), ["/F", "/T", "/PID", String(child.pid)], {
+            stdio: "ignore",
+            windowsHide: true,
+          });
+          killer.once("error", () => {
+            try {
+              if (child.exitCode === null) child.kill();
+            } catch {
+              // It exited between the checks.
+            }
+            finish();
+          });
+          killer.once("close", finish);
+          killer.unref();
         } catch {
-          // It exited between the checks.
+          try {
+            if (child.exitCode === null) child.kill();
+          } catch {
+            // It exited between the checks.
+          }
+          finish();
         }
       });
-      killer.unref();
-      return;
     }
+    if (child.exitCode !== null) return Promise.resolve();
     try {
       process.kill(-child.pid, "SIGKILL");
     } catch {
@@ -885,6 +909,7 @@ export function killProcessTree(child: ChildProcess): void {
         // It exited between the checks.
       }
     }
+    return Promise.resolve();
   } finally {
     destroyChildStdio(child);
   }
@@ -1477,6 +1502,7 @@ class ClaudeProcess {
   private closed = false;
   private delivered = false;
   private stderr = "";
+  private killTask?: Promise<void>;
 
   private constructor(
     readonly fingerprint: string,
@@ -1587,7 +1613,7 @@ class ClaudeProcess {
       return new ClaudeProcess(plan.fingerprint, root, child, relay, queue, readTask, exitOutcome, plan.timeoutMs);
     } catch (error) {
       relay?.abort();
-      if (child && child.exitCode === null) killProcessTree(child);
+      if (child) await killProcessTree(child);
       await relay?.close();
       await rm(root, { recursive: true, force: true });
       throw error;
@@ -1817,7 +1843,7 @@ class ClaudeProcess {
     });
     try {
       await Promise.race([
-        Promise.allSettled([this.readTask, this.exitOutcome, this.relay.close()]),
+        Promise.allSettled([this.killTask, this.readTask, this.exitOutcome, this.relay.close()]),
         deadline,
       ]);
     } finally {
@@ -1836,8 +1862,11 @@ class ClaudeProcess {
     this.closed = true;
     this.clearExpiryTimer();
     this.relay.abort();
-    if (this.child.exitCode === null) killProcessTree(this.child);
-    else destroyChildStdio(this.child);
+    if (this.child.exitCode === null || process.platform === "win32") {
+      this.killTask = killProcessTree(this.child);
+    } else {
+      destroyChildStdio(this.child);
+    }
   }
 
   private async exitError(fallback: string): Promise<Error> {
