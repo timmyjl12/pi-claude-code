@@ -332,6 +332,86 @@ test("keeps one breakpoint in a pre-marked multi-block final message (issue #10)
   assert.deepEqual(final.at(-1)?.cache_control, marker);
 });
 
+test("drops a stale user breakpoint when injections move the tail", () => {
+  const marker = { type: "ephemeral", ttl: "1h" };
+  const body = {
+    system: [
+      { type: "text", text: "identity", cache_control: marker },
+      { type: "text", text: "prompt", cache_control: marker },
+    ],
+    tools: [{ name: "mcp__pi__bash", input_schema: { type: "object" }, cache_control: marker }],
+    messages: [
+      { role: "user", content: [{ type: "text", text: "first" }] },
+      { role: "system", content: [{ type: "text", text: "environment", cache_control: marker }] },
+      { role: "assistant", content: [{ type: "text", text: "answer" }] },
+      { role: "user", content: [{ type: "text", text: "second", cache_control: marker }] },
+    ],
+  };
+  const rewritten = JSON.parse(
+    rewriteInitialRequest(Buffer.from(JSON.stringify(body)), framesFor(body.messages), undefined, [
+      {
+        beforeAssistant: null,
+        content: [{ type: "tool_removal", tool: { type: "tool_reference", name: "mcp__pi__alpha" } }],
+      },
+    ]).toString("utf8"),
+  );
+  const count = (value: unknown): number =>
+    Array.isArray(value)
+      ? value.reduce((sum: number, child) => sum + count(child), 0)
+      : value && typeof value === "object"
+        ? Object.entries(value).reduce(
+            (sum: number, [key, child]) => sum + (key === "cache_control" ? 1 : count(child)),
+            0,
+          )
+        : 0;
+  assert.ok(count(rewritten) <= 4, `found ${count(rewritten)} cache_control markers`);
+  assert.equal((rewritten.messages[3].content as Block[])[0]?.cache_control, undefined);
+  assert.deepEqual((rewritten.messages.at(-1).content as Block[]).at(-1)?.cache_control, marker);
+});
+
+test("keeps previous-query and tail breakpoints after three users with a trailing injection", () => {
+  const marker = { type: "ephemeral", ttl: "1h" };
+  const input = { cache_control: "model argument" };
+  const body = {
+    system: [{ type: "text", text: "prompt", cache_control: marker }],
+    tools: [
+      {
+        name: "mcp__pi__bash",
+        input_schema: { type: "object", properties: { cache_control: { type: "string" } } },
+        cache_control: marker,
+      },
+    ],
+    messages: [
+      { role: "user", content: [{ type: "text", text: "first" }] },
+      { role: "system", content: [{ type: "text", text: "environment", cache_control: marker }] },
+      { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "mcp__pi__bash", input }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "hi" }] },
+      { role: "assistant", content: [{ type: "text", text: "answer" }] },
+      { role: "user", content: "third" },
+    ],
+  };
+  const rewritten = JSON.parse(
+    rewriteInitialRequest(
+      Buffer.from(JSON.stringify(body)),
+      framesFor([...body.messages.slice(0, -1), { role: "user", content: [text("third")] }]),
+      undefined,
+      [
+        {
+          beforeAssistant: null,
+          content: [{ type: "tool_removal", tool: { type: "tool_reference", name: "mcp__pi__alpha" } }],
+        },
+      ],
+    ).toString("utf8"),
+  );
+  const markers = (JSON.stringify(rewritten).match(/"cache_control":\{"type":"ephemeral"/g) ?? []).length;
+  assert.equal(markers, 4);
+  assert.equal((rewritten.messages[1].content as Block[])[0]?.cache_control, undefined);
+  assert.deepEqual((rewritten.messages[2].content as Block[])[0]?.input, input);
+  assert.deepEqual((rewritten.messages[3].content as Block[]).at(-1)?.cache_control, marker);
+  assert.equal((rewritten.messages[5].content as Block[]).at(-1)?.cache_control, undefined);
+  assert.deepEqual((rewritten.messages.at(-1).content as Block[]).at(-1)?.cache_control, marker);
+});
+
 const userFrame = (text: string) => ({
   type: "user" as const,
   message: { role: "user" as const, content: [{ type: "text", text }] },

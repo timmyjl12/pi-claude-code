@@ -1186,22 +1186,73 @@ function setCacheBreakpoint(message: NativeRequestMessage): void {
   (last as Record<string, unknown>).cache_control = { type: "ephemeral", ttl: "1h" };
 }
 
-function setReplayCacheBreakpoints(messages: NativeRequestMessage[]): void {
+const MAX_CACHE_BREAKPOINTS = 4;
+
+/**
+ * Count markers on blocks (and nested tool_result content) only, so a
+ * `cache_control` key inside tool input or a tool schema is never miscounted.
+ */
+function countCacheControl(blocks: unknown): number {
+  if (!Array.isArray(blocks)) return 0;
+  return blocks.reduce((sum: number, block) => {
+    if (!isBlock(block)) return sum;
+    return sum + (block.cache_control ? 1 : 0) + countCacheControl(block.content);
+  }, 0);
+}
+
+/** Remove block-level markers in place, leaving tool inputs and other data untouched. */
+function stripCacheControl(blocks: unknown): void {
+  if (!Array.isArray(blocks)) return;
+  for (const block of blocks) {
+    if (!isBlock(block)) continue;
+    delete block.cache_control;
+    stripCacheControl(block.content);
+  }
+}
+
+/**
+ * Decide every message breakpoint here rather than trusting markers Claude Code
+ * left behind: restored user content keeps Claude Code's tail marker even when
+ * Pi's injected system messages mean that user message is no longer the tail.
+ * Anthropic rejects requests with more than four markers in total.
+ */
+function setReplayCacheBreakpoints(
+  messages: NativeRequestMessage[],
+  prefixMarkers: number,
+): void {
   const userIndexes = messages
     .map((message, index) => (message.role === "user" ? index : -1))
     .filter((index) => index >= 0);
-  if (userIndexes.length >= 3) {
-    // Claude permits four cache breakpoints. Its two system-prompt markers
-    // consume half of them, so once a prior queried user exists, move the
-    // native environment marker to that exact previous query boundary. This
-    // avoids relying on automatic lookback (notably unreliable with images).
-    for (const message of messages) {
-      if (message.role === "system") message.content = withoutCacheControl(message.content);
+  // Before a prior queried user exists, keep the native environment marker on
+  // the leading system messages. Afterwards, move it to that exact previous
+  // query boundary; automatic lookback is unreliable (notably with images).
+  let keep = -1;
+  if (userIndexes.length < 3) {
+    for (let index = 1; messages[index]?.role === "system"; index++) {
+      if (countCacheControl(messages[index]!.content)) keep = index;
     }
-    setCacheBreakpoint(messages[userIndexes.at(-2)!]!);
   }
+  messages.forEach((message, index) => {
+    if (index !== keep) stripCacheControl(message.content);
+  });
+
+  const wanted: NativeRequestMessage[] = [];
+  if (userIndexes.length >= 3) wanted.push(messages[userIndexes.at(-2)!]!);
   const final = messages.at(-1);
-  if (final) setCacheBreakpoint(final);
+  if (final) wanted.push(final);
+  for (const message of wanted) setCacheBreakpoint(message);
+
+  // Never exceed the limit: drop the oldest message markers first, the tail last.
+  let excess =
+    prefixMarkers +
+    messages.reduce((sum, message) => sum + countCacheControl(message.content), 0) -
+    MAX_CACHE_BREAKPOINTS;
+  for (let index = 0; excess > 0 && index < messages.length; index++) {
+    const markers = countCacheControl(messages[index]!.content);
+    if (!markers) continue;
+    stripCacheControl(messages[index]!.content);
+    excess -= markers;
+  }
 }
 
 type ContentBlock = Record<string, unknown>;
@@ -1361,7 +1412,12 @@ export function rewriteInitialRequest(
     payload.messages = messages;
     normalizeLeadingSystemCache(payload.system);
   }
-  if (initialSystemMessages?.length || nativeSystemInjections) setReplayCacheBreakpoints(messages!);
+  if (initialSystemMessages?.length || nativeSystemInjections) {
+    setReplayCacheBreakpoints(
+      messages!,
+      countCacheControl(payload.system) + countCacheControl((payload as { tools?: unknown }).tools),
+    );
+  }
 
   return Buffer.from(JSON.stringify(payload));
 }
