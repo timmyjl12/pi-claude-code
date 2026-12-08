@@ -276,6 +276,30 @@ for await (const line of readline.createInterface({ input: process.stdin, crlfDe
   assert.equal(cachedClaudeProcessCount(), 0, "session_shutdown must close warm processes");
 });
 
+test("skips provider, command, cleanup and shutdown registration inside a subagent child (PI_SUBAGENT_CHILD=1)", () => {
+  const prev = process.env.PI_SUBAGENT_CHILD;
+  process.env.PI_SUBAGENT_CHILD = "1";
+  const calls: string[] = [];
+  const fakePi = {
+    registerProvider() {
+      calls.push("registerProvider");
+    },
+    registerCommand() {
+      calls.push("registerCommand");
+    },
+    on(event: string) {
+      calls.push(`on:${event}`);
+    },
+  };
+  try {
+    claudeCodeExtension(fakePi as never);
+    assert.deepEqual(calls, []);
+  } finally {
+    if (prev === undefined) delete process.env.PI_SUBAGENT_CHILD;
+    else process.env.PI_SUBAGENT_CHILD = prev;
+  }
+});
+
 test("TurnRelay aborts stalled upstream requests when timeout fires", async () => {
   const hangingSockets: http.ServerResponse[] = [];
   const upstream = http.createServer((request, response) => {
