@@ -624,6 +624,9 @@ export async function discoverClaudeModels(
       stdio: ["pipe", "pipe", "pipe"],
     }),
   );
+  const exitPromise = childExit(child);
+  // Prevent unhandled rejection if reading stdout throws before exitPromise is awaited.
+  exitPromise.catch(() => undefined);
   child.stdin?.on("error", () => undefined);
   let stderr = "";
   child.stderr?.setEncoding("utf8");
@@ -667,7 +670,7 @@ export async function discoverClaudeModels(
       const response = envelope.response as Record<string, unknown> | undefined;
       if (Array.isArray(response?.models)) models = response.models.filter(isDiscoveredModel);
     }
-    const exitCode = await childExit(child);
+    const exitCode = await exitPromise;
     signal?.throwIfAborted();
     if (timedOut) throw new Error("Claude Code model discovery timed out");
     if (exitCode !== 0) throw new Error(`Claude Code model discovery failed${stderr ? `: ${stderr.trim().slice(-500)}` : ""}`);
@@ -679,7 +682,7 @@ export async function discoverClaudeModels(
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
-    if (child.exitCode === null) killProcessTree(child);
+    if (child.exitCode === null) await killProcessTree(child);
   }
 }
 
@@ -788,6 +791,10 @@ export function spawnCommand(
 }
 
 function childExit(child: ChildProcess): Promise<number> {
+  if (child.exitCode !== null) return Promise.resolve(child.exitCode);
+  if (child.signalCode !== null) {
+    return Promise.reject(new Error(`Claude Code exited from signal ${child.signalCode}`));
+  }
   return new Promise((resolve, reject) => {
     child.once("error", reject);
     child.once("exit", (code, signal) => {
@@ -2128,9 +2135,7 @@ export async function closeClaudeProcesses(sessionId?: string): Promise<void> {
     }),
   ]);
   if (!sessionId) {
-    for (const child of [...activeChildren]) {
-      killProcessTree(child);
-    }
+    await Promise.allSettled([...activeChildren].map((child) => killProcessTree(child)));
     syncExitHandler();
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@timmyjl12/pi-claude-code",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Experimental pi provider for Claude Pro/Max subscriptions through Claude Code",
   "type": "module",
   "license": "MIT",
@@ -37,8 +37,8 @@
     "@earendil-works/pi-coding-agent": "*"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "^1.7.0",
-    "@earendil-works/pi-coding-agent": "^1.7.0",
+    "@earendil-works/pi-ai": "^1.10.0",
+    "@earendil-works/pi-coding-agent": "^1.10.0",
     "@types/node": "^22.20.7",
     "jiti": "^2.7.0",
     "typescript": "^5.9.3"

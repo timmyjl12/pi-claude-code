@@ -93,3 +93,43 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("model discovery resolves promptly when the child exits before stdout finishes draining", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pi-claude-code-discovery-fast-exit-"));
+  const script = join(root, "fast-exit.mjs");
+  await writeFile(
+    script,
+    `#!/usr/bin/env node
+import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin });
+for await (const line of rl) {
+  const frame = JSON.parse(line);
+  if (frame.type === "control_request") {
+    const noise = JSON.stringify({ type: "system", filler: "x".repeat(1024) });
+    for (let i = 0; i < 64; i++) process.stdout.write(noise + "\\n");
+    process.stdout.write(JSON.stringify({
+      type: "control_response",
+      response: {
+        subtype: "success",
+        request_id: frame.request_id,
+        response: { models: [{ value: "claude-opus-5-5", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5", description: "Fast exit" }] },
+      },
+    }) + "\\n");
+    process.exit(0);
+  }
+}
+`,
+  );
+  const executable = process.platform === "win32" ? join(root, "fast-exit.cmd") : script;
+  if (executable !== script) {
+    await writeFile(executable, `@ECHO off\r\n"${process.execPath}" "${script}" %*\r\n`, "utf8");
+  }
+  await chmod(executable, 0o755);
+  try {
+    const models = await discoverClaudeModels({ ...process.env, PI_CLAUDE_CODE_COMMAND: executable }, undefined, 5_000);
+    assert.equal(models.length, 1);
+    assert.equal(models[0]?.value, "claude-opus-5-5");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
