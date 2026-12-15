@@ -5,7 +5,7 @@ import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { isRetryableAssistantError, type AssistantMessage } from "@earendil-works/pi-ai";
+import { isRetryableAssistantError, type AssistantMessage, type Message } from "@earendil-works/pi-ai";
 import {
   cachedClaudeProcessCount,
   closeClaudeProcesses,
@@ -17,6 +17,7 @@ import {
 } from "../src/claude-cli.ts";
 import type { NativeFrame } from "../src/native-types.ts";
 import { createClaudeCodeProvider } from "../src/provider.ts";
+import { prepareFrames } from "../src/transcript.ts";
 import { launchable } from "./fake-command.ts";
 
 type Block = Record<string, unknown>;
@@ -178,6 +179,69 @@ test("strips reminder blocks from text-array tool results and keeps Claude Code'
   assert.deepEqual(rewritten[0]?.content, [text("look"), resized, note]);
   assert.deepEqual(rewritten[2]?.content, [
     { type: "tool_result", tool_use_id: "t1", content: [text("result"), image] },
+  ]);
+});
+
+test("aligns image-bearing error tool results flattened by Claude Code on the wire", () => {
+  const messages: Message[] = [
+    { role: "user", content: "run", timestamp: 0 },
+    {
+      role: "assistant",
+      api: "claude-code",
+      provider: "claude-code",
+      model: "claude-opus-5-5",
+      content: [{ type: "toolCall", id: "t1", name: "codemode", arguments: {} }],
+      usage: {
+        input: 1,
+        output: 1,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "toolUse",
+      timestamp: 1,
+    },
+    {
+      role: "toolResult",
+      toolCallId: "t1",
+      toolName: "codemode",
+      content: [
+        { type: "text", text: "Script failed\nOutput:\n" },
+        { type: "text", text: "[Image saved]" },
+        { type: "image", data: "AAAA", mimeType: "image/png" },
+        { type: "text", text: "Script error: ENOENT" },
+      ],
+      isError: true,
+      timestamp: 2,
+    },
+  ];
+  const frames = prepareFrames(messages);
+  const rewritten = rewrite(
+    [
+      { role: "user", content: [text("run")] },
+      { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "mcp__pi__codemode", input: {} }] },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            is_error: true,
+            content: [text(`Script failed\nOutput:\n\n\n[Image saved]\n\nScript error: ENOENT\n\n\n${account}`)],
+          },
+        ],
+      },
+    ],
+    frames,
+  );
+  assert.deepEqual(rewritten[2]?.content, [
+    {
+      type: "tool_result",
+      tool_use_id: "t1",
+      is_error: true,
+      content: "Script failed\nOutput:\n\n[Image saved]\nScript error: ENOENT",
+    },
   ]);
 });
 

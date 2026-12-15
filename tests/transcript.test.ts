@@ -365,3 +365,82 @@ test("normalizes foreign tool call ids and drops foreign reasoning before replay
   assert.equal((frames[2]?.message.content[0] as { tool_use_id: string }).tool_use_id, toolUse[1]!.id);
   assert.deepEqual(messages, original);
 });
+
+test("flattens image-bearing error tool results to text while keeping images on success", () => {
+  const assistant: AssistantMessage = {
+    role: "assistant",
+    api: "test",
+    provider: "claude-code",
+    model: "opus",
+    content: [
+      { type: "toolCall", id: "t_ok", name: "codemode", arguments: {} },
+      { type: "toolCall", id: "t_err", name: "codemode", arguments: {} },
+      { type: "toolCall", id: "t_img_only", name: "codemode", arguments: {} },
+    ],
+    usage,
+    stopReason: "toolUse",
+    timestamp: 1,
+  };
+  const png = { type: "image" as const, data: "AAAA", mimeType: "image/png" };
+  const frames = prepareFrames([
+    { role: "user", content: "run", timestamp: 0 },
+    assistant,
+    {
+      role: "toolResult",
+      toolCallId: "t_ok",
+      toolName: "codemode",
+      content: [{ type: "text", text: "ok" }, png],
+      isError: false,
+      timestamp: 2,
+    },
+    {
+      role: "toolResult",
+      toolCallId: "t_err",
+      toolName: "codemode",
+      content: [
+        { type: "text", text: "Script failed" },
+        { type: "text", text: "[Image saved]" },
+        png,
+        { type: "text", text: "ENOENT" },
+      ],
+      isError: true,
+      timestamp: 2,
+    },
+    {
+      role: "toolResult",
+      toolCallId: "t_img_only",
+      toolName: "codemode",
+      content: [png],
+      isError: true,
+      timestamp: 2,
+    },
+  ]);
+
+  const results = frames[2]?.message.content as Array<{
+    type: string;
+    tool_use_id: string;
+    content: unknown;
+    is_error: boolean;
+  }>;
+  assert.deepEqual(results[0], {
+    type: "tool_result",
+    tool_use_id: "t_ok",
+    content: [
+      { type: "text", text: "ok" },
+      { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } },
+    ],
+    is_error: false,
+  });
+  assert.deepEqual(results[1], {
+    type: "tool_result",
+    tool_use_id: "t_err",
+    content: "Script failed\n[Image saved]\nENOENT",
+    is_error: true,
+  });
+  assert.deepEqual(results[2], {
+    type: "tool_result",
+    tool_use_id: "t_img_only",
+    content: "",
+    is_error: true,
+  });
+});

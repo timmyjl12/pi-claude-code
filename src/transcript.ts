@@ -150,7 +150,10 @@ function userContent(content: string | (TextContent | ImageContent)[]): unknown[
 }
 
 function toolResultContent(message: ToolResultMessage): string | unknown[] {
-  const hasImages = message.content.some((block) => block.type === "image");
+  // Claude Code flattens `is_error: true` tool_result arrays to text and drops
+  // images on the wire, so canonical frames must flatten them too to preserve
+  // alignment.
+  const hasImages = !message.isError && message.content.some((block) => block.type === "image");
   if (!hasImages) {
     return sanitizeSurrogates(
       message.content
