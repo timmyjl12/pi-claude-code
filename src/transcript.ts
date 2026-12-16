@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   getDeclaredTools,
   getInitialSystemMessage,
@@ -22,6 +23,31 @@ import {
 import type { NativeContentBlock, NativeFrame, NativeMessage } from "./native-types.ts";
 
 export const TOOL_PREFIX = "mcp__pi__";
+/** Anthropic tool names must match `^[a-zA-Z0-9_-]{1,64}$`; the prefix leaves 55 for the Pi name. */
+const MAX_NATIVE_TOOL_NAME = 64;
+const MAX_TOOL_SUFFIX = MAX_NATIVE_TOOL_NAME - TOOL_PREFIX.length;
+const TOOL_ALIAS_HASH_LENGTH = 8;
+
+/**
+ * Name Claude Code sees for a Pi tool, without the `mcp__pi__` prefix. Valid names that fit pass
+ * through unchanged; longer or non-ASCII names get a deterministic `<sanitized head>_<hash>` alias, so
+ * the same Pi name always maps to the same alias across turns and replayed history.
+ */
+export function nativeToolSuffix(name: string): string {
+  if (/^[A-Za-z0-9_-]+$/u.test(name) && name.length <= MAX_TOOL_SUFFIX) return name;
+  const hash = createHash("sha256").update(name, "utf8").digest("hex").slice(0, TOOL_ALIAS_HASH_LENGTH);
+  const head = name.replace(/[^A-Za-z0-9_-]/gu, "_").slice(0, MAX_TOOL_SUFFIX - TOOL_ALIAS_HASH_LENGTH - 1);
+  return `${head}_${hash}`;
+}
+
+export function nativeToolName(name: string): string {
+  return `${TOOL_PREFIX}${nativeToolSuffix(name)}`;
+}
+
+/** Map native (prefixed) names back to Pi names for every tool the transcript declares. */
+export function nativeToolNameMap(tools: readonly Tool[]): Map<string, string> {
+  return new Map(tools.map((tool) => [nativeToolName(tool.name), tool.name]));
+}
 export const NATIVE_REPLAY_DIAGNOSTIC = "claude-code.native-assistant.v1";
 export const NATIVE_TOOL_CHANGES_BETA = "mid-conversation-tool-changes-2026-07-01";
 
@@ -186,7 +212,7 @@ function canonicalAssistantContent(message: AssistantMessage): NativeContentBloc
       blocks.push({
         type: "tool_use",
         id: block.id,
-        name: `${TOOL_PREFIX}${block.name}`,
+        name: nativeToolName(block.name),
         input: clone(block.arguments) as Record<string, unknown>,
       });
     }
@@ -307,18 +333,26 @@ export function prepareTools(tools: Tool[]): {
   names: Set<string>;
 } {
   const names = new Set<string>();
+  const suffixes = new Map<string, string>();
   const manifest: ToolManifestEntry[] = [];
   const nativeTools: Array<Record<string, unknown>> = [];
 
   for (const tool of tools) {
-    if (!/^[A-Za-z0-9_-]{1,50}$/u.test(tool.name) || names.has(tool.name)) {
-      throw new Error("Claude Code tool names must be unique ASCII identifiers of at most 50 characters");
+    if (!tool.name || names.has(tool.name)) {
+      throw new Error(`Claude Code tool names must be unique and non-empty: ${JSON.stringify(tool.name)}`);
+    }
+    const suffix = nativeToolSuffix(tool.name);
+    const clash = suffixes.get(suffix);
+    if (clash !== undefined) {
+      throw new Error(`Claude Code tool names ${JSON.stringify(clash)} and ${JSON.stringify(tool.name)} share native name ${suffix}`);
     }
     names.add(tool.name);
+    suffixes.set(suffix, tool.name);
     const schema = normalizeInputSchema(tool.parameters);
-    manifest.push({ name: tool.name, description: tool.description, inputSchema: schema });
+    // The inert MCP server lists the suffix; Claude Code exposes it to the model as `mcp__pi__<suffix>`.
+    manifest.push({ name: suffix, description: tool.description, inputSchema: schema });
     nativeTools.push({
-      name: `${TOOL_PREFIX}${tool.name}`,
+      name: `${TOOL_PREFIX}${suffix}`,
       description: tool.description,
       input_schema: schema,
     });
@@ -333,13 +367,13 @@ function nativeSystemBlocks(message: SystemMessage): Array<Record<string, unknow
   for (const tool of message.toolsRemoved ?? []) {
     blocks.push({
       type: "tool_removal",
-      tool: { type: "tool_reference", name: `${TOOL_PREFIX}${tool.name}` },
+      tool: { type: "tool_reference", name: nativeToolName(tool.name) },
     });
   }
   for (const tool of message.toolsAdded ?? []) {
     blocks.push({
       type: "tool_addition",
-      tool: { type: "tool_reference", name: `${TOOL_PREFIX}${tool.name}` },
+      tool: { type: "tool_reference", name: nativeToolName(tool.name) },
     });
   }
   return blocks;
@@ -359,9 +393,7 @@ export function prepareNativeTranscript(
 
   const declared = getDeclaredTools(messages);
   const prepared = prepareTools(declared);
-  const nativeByName = new Map(
-    prepared.nativeTools.map((tool) => [String(tool.name).slice(TOOL_PREFIX.length), tool]),
-  );
+  const nativeByName = new Map(declared.map((tool, index) => [tool.name, prepared.nativeTools[index]!]));
   const initialNames = new Set(initialTools.map((tool) => tool.name));
   const initialNative = initialTools.map((tool) => structuredClone(nativeByName.get(tool.name)!));
   initialNative.at(-1)!.cache_control = { type: "ephemeral", ttl: "1h" };

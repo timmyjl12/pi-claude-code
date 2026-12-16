@@ -11,6 +11,9 @@ import {
   prepareMessages,
   prepareNativeTranscript,
   prepareTools,
+  nativeToolName,
+  nativeToolNameMap,
+  nativeToolSuffix,
   TOOL_PREFIX,
 } from "../src/transcript.ts";
 
@@ -443,4 +446,75 @@ test("flattens image-bearing error tool results to text while keeping images on 
     content: "",
     is_error: true,
   });
+});
+
+// Regression: a 51-char Onshape MCP tool name failed every request with
+// "Claude Code tool names must be unique ASCII identifiers of at most 50 characters".
+const LONG_ONSHAPE = "mcp__onshape_fs__search_featurescript_documentation";
+const LONG_RADIUS = "mcp__radius__billing_membershipPaymentMethodSessions_create";
+
+function tool(name: string): Tool {
+  return { name, description: name, parameters: { type: "object", properties: {} } } as unknown as Tool;
+}
+
+test("aliases tool names that exceed Claude's 64-character native limit", () => {
+  const max = "a".repeat(64 - TOOL_PREFIX.length);
+  assert.equal(nativeToolSuffix("read"), "read");
+  assert.equal(nativeToolSuffix(LONG_ONSHAPE), LONG_ONSHAPE, "51 chars fits once the 50-char cap is gone");
+  assert.equal(nativeToolSuffix(max), max, "55 chars is the largest pass-through");
+
+  for (const name of [`${max}b`, LONG_RADIUS, "name with spaces", "ünïcode"]) {
+    const native = nativeToolName(name);
+    assert.match(native, /^[A-Za-z0-9_-]{1,64}$/u, name);
+    assert.equal(native, nativeToolName(name), "deterministic across turns");
+  }
+  assert.notEqual(nativeToolSuffix(`${max}b`), nativeToolSuffix(`${max}c`), "shared heads still differ");
+  assert.equal(nativeToolNameMap([tool(LONG_RADIUS)]).get(nativeToolName(LONG_RADIUS)), LONG_RADIUS);
+});
+
+test("prepareTools accepts long names and still rejects duplicates", () => {
+  const prepared = prepareTools([tool("read"), tool(LONG_ONSHAPE), tool(LONG_RADIUS)]);
+  assert.deepEqual(
+    prepared.nativeTools.map((entry) => entry.name),
+    [`${TOOL_PREFIX}read`, `${TOOL_PREFIX}${LONG_ONSHAPE}`, nativeToolName(LONG_RADIUS)],
+  );
+  assert.deepEqual(
+    prepared.manifest.map((entry) => `${TOOL_PREFIX}${entry.name}`),
+    prepared.nativeTools.map((entry) => entry.name),
+    "the inert MCP inventory lists the same names Claude Code sends",
+  );
+  assert.ok(prepared.names.has(LONG_RADIUS));
+  assert.throws(() => prepareTools([tool("read"), tool("read")]), /unique/);
+  assert.throws(() => prepareTools([tool("")]), /non-empty/);
+});
+
+test("aliased names flow through replay frames and native tool changes", () => {
+  const assistant: AssistantMessage = {
+    role: "assistant",
+    api: "test",
+    provider: "claude-code",
+    model: "opus",
+    content: [{ type: "toolCall", id: "t1", name: LONG_RADIUS, arguments: {} }],
+    usage,
+    stopReason: "toolUse",
+    timestamp: 2,
+  };
+  const messages: Message[] = [
+    { role: "system", content: "base", toolsAdded: [tool("read")], timestamp: 0 },
+    { role: "user", content: "go", timestamp: 1 },
+    { role: "system", content: "", toolsAdded: [tool(LONG_RADIUS)], timestamp: 1 },
+    assistant,
+    { role: "toolResult", toolCallId: "t1", toolName: LONG_RADIUS, content: [], isError: false, timestamp: 3 },
+  ];
+  const frames = prepareFrames(messages);
+  assert.equal((frames[1]?.message.content[0] as { name: string }).name, nativeToolName(LONG_RADIUS));
+
+  const plan = prepareNativeTranscript(messages, true)!;
+  assert.deepEqual(
+    plan.requestTools.map((entry) => entry.name),
+    [`${TOOL_PREFIX}read`, "__pi_deferred_placeholder__", nativeToolName(LONG_RADIUS)],
+  );
+  assert.deepEqual(plan.systemInjections[0]?.content, [
+    { type: "tool_addition", tool: { type: "tool_reference", name: nativeToolName(LONG_RADIUS) } },
+  ]);
 });

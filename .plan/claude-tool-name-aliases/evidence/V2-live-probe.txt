@@ -1,0 +1,5 @@
+
+RAW {"stop":"toolUse","content":[{"type":"toolCall","id":"toolu_01GG7YZzAkQUzNebnXV5dkQp","name":"probe_alpha_bravo_charlie_delta_echo_foxtrot_golf_hotel","arguments":{}}]}
+{"model":"claude-haiku-5-5","piName":"probe_alpha_bravo_charlie_delta_echo_foxtrot_golf_hotel","piLength":55,"nativeName":"mcp__pi__probe_alpha_bravo_charlie_delta_echo_foxtrot_golf_hotel","nativeLength":64,"stopReason":"toolUse","calls":["probe_alpha_bravo_charlie_delta_echo_foxtrot_golf_hotel"],"mappedBack":true}
+RAW {"stop":"toolUse","content":[{"type":"toolCall","id":"toolu_01DsMDhVuM2jspEKJm7GLE5x","name":"mcp__radius__billing_membershipPaymentMethodSessions_create","arguments":{}}]}
+{"model":"claude-haiku-5-5","piName":"mcp__radius__billing_membershipPaymentMethodSessions_create","piLength":59,"nativeName":"mcp__pi__mcp__radius__billing_membershipPaymentMethodSe_4acf528a","nativeLength":64,"stopReason":"toolUse","calls":["mcp__radius__billing_membershipPaymentMethodSessions_create"],"mappedBack":true}
