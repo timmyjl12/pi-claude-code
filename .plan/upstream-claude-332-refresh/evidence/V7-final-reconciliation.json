@@ -1,0 +1,16 @@
+{
+  "integrationCommit": "c16bea50ea6c4313b436f4ebbbf76e7825ff04a8",
+  "baselineTag": "v0.1.2",
+  "baselineCommit": "609ec735ce1a4107da2a4e26c05852d933642597",
+  "remoteAligned": true,
+  "upstreamOnlyCommits": 0,
+  "testsPassed": 81,
+  "typecheckPassed": true,
+  "auditVulnerabilities": 0,
+  "claudeCodeVersion": "2.1.332",
+  "agentSdkReference": "0.3.332",
+  "piVersion": "1.6.1",
+  "liveRoutes": 14,
+  "smokeResponse": "OK",
+  "planClosed": true
+}

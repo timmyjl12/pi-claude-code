@@ -1,0 +1,11 @@
+ M src/claude-cli.ts
+ M src/model-catalog.ts
+ M src/stream.ts
+ M src/transcript.ts
+ M src/turn-relay.ts
+ M tests/claude-cli.test.ts
+ M tests/model-catalog.test.ts
+ M tests/stream.test.ts
+ M tests/transcript.test.ts
+ M tests/turn-relay.test.ts
+?? .plan/

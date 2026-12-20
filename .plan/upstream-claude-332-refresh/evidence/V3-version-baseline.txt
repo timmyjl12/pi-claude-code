@@ -1,0 +1,7 @@
+=== installed baseline ===
+2.1.330 (Claude Code)
+=== npm latest metadata ===
+{   "version": "0.3.332",   "claudeCodeVersion": "2.1.332",   "engines": {     "node": ">=18.14.0"   },   "license": "SEE LICENSE IN README.md" }
+{   "version": "2.1.332",   "engines": {     "node": ">=22.0.0"   },   "license": "SEE LICENSE IN README.md" }
+=== npm audit ===
+{   "auditReportVersion": 2,   "vulnerabilities": {},   "metadata": {     "vulnerabilities": {       "info": 0,       "low": 0,       "moderate": 0,       "high": 0,       "critical": 0,       "total": 0     },     "dependencies": {       "prod": 1,       "dev": 122,       "optional": 0,       "peer": 0,       "peerOptional": 0,       "total": 122     }   } }

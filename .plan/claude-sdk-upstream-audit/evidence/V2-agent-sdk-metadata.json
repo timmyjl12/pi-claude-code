@@ -1,0 +1,13 @@
+{
+  "version": "0.3.328",
+  "dist.tarball": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.3.328.tgz",
+  "dist.integrity": "sha512-YcOWlpXVm7etPjPVrvSJEfynDksMiG11zvEybSBnk1EVWji6rSjU75HbbhJ8XPEB2ECEwRRP597Udu6IWMtsDw==",
+  "engines": {
+    "node": ">=18.14.0"
+  },
+  "peerDependencies": {
+    "zod": "^4.0.0",
+    "@anthropic-ai/sdk": ">=0.93.0",
+    "@modelcontextprotocol/sdk": "^1.29.0"
+  }
+}

@@ -1,0 +1,166 @@
+[
+  {
+    "id": "@anthropic-ai/claude-agent-sdk@0.3.328",
+    "name": "@anthropic-ai/claude-agent-sdk",
+    "version": "0.3.328",
+    "size": 1591713,
+    "unpackedSize": 5439161,
+    "shasum": "aee90a7db36a98f85695f03c7ae9622dbf5ee25f",
+    "integrity": "sha512-YcOWlpXVm7etPjPVrvSJEfynDksMiG11zvEybSBnk1EVWji6rSjU75HbbhJ8XPEB2ECEwRRP597Udu6IWMtsDw==",
+    "filename": "anthropic-ai-claude-agent-sdk-0.3.328.tgz",
+    "files": [
+      {
+        "path": "LICENSE.md",
+        "size": 147,
+        "mode": 420
+      },
+      {
+        "path": "README.md",
+        "size": 4571,
+        "mode": 420
+      },
+      {
+        "path": "agentSdkTypes.d.ts",
+        "size": 25,
+        "mode": 420
+      },
+      {
+        "path": "bridge.d.ts",
+        "size": 19086,
+        "mode": 420
+      },
+      {
+        "path": "bridge.mjs",
+        "size": 1209046,
+        "mode": 420
+      },
+      {
+        "path": "browser-sdk.d.ts",
+        "size": 10340,
+        "mode": 420
+      },
+      {
+        "path": "browser-sdk.js",
+        "size": 926774,
+        "mode": 420
+      },
+      {
+        "path": "core-0vfvgmex.mjs",
+        "size": 206213,
+        "mode": 420
+      },
+      {
+        "path": "core-3h0s3zzg.mjs",
+        "size": 2613,
+        "mode": 420
+      },
+      {
+        "path": "core-6w7w19rc.mjs",
+        "size": 727,
+        "mode": 420
+      },
+      {
+        "path": "core-8fprsbvz.mjs",
+        "size": 593943,
+        "mode": 420
+      },
+      {
+        "path": "core-avz7wgsg.mjs",
+        "size": 11266,
+        "mode": 420
+      },
+      {
+        "path": "core-b9ebje8h.mjs",
+        "size": 3988,
+        "mode": 420
+      },
+      {
+        "path": "core-e1h3fbg3.mjs",
+        "size": 6933,
+        "mode": 420
+      },
+      {
+        "path": "core-ge6en8c9.mjs",
+        "size": 10163,
+        "mode": 420
+      },
+      {
+        "path": "core-htcq9qj1.mjs",
+        "size": 636,
+        "mode": 420
+      },
+      {
+        "path": "core-nv0a4kre.mjs",
+        "size": 8167,
+        "mode": 420
+      },
+      {
+        "path": "core-y4qk5bdp.mjs",
+        "size": 7092,
+        "mode": 420
+      },
+      {
+        "path": "core-yrdmz7je.mjs",
+        "size": 1281,
+        "mode": 420
+      },
+      {
+        "path": "core-z276fcqp.mjs",
+        "size": 29672,
+        "mode": 420
+      },
+      {
+        "path": "core.d.ts",
+        "size": 536,
+        "mode": 420
+      },
+      {
+        "path": "core.mjs",
+        "size": 123428,
+        "mode": 420
+      },
+      {
+        "path": "extractFromBunfs.d.ts",
+        "size": 63,
+        "mode": 420
+      },
+      {
+        "path": "extractFromBunfs.js",
+        "size": 10648,
+        "mode": 420
+      },
+      {
+        "path": "manifest.json",
+        "size": 2101,
+        "mode": 420
+      },
+      {
+        "path": "manifest.zst.json",
+        "size": 2415,
+        "mode": 420
+      },
+      {
+        "path": "package.json",
+        "size": 2822,
+        "mode": 420
+      },
+      {
+        "path": "sdk-tools.d.ts",
+        "size": 180775,
+        "mode": 420
+      },
+      {
+        "path": "sdk.d.ts",
+        "size": 614595,
+        "mode": 420
+      },
+      {
+        "path": "sdk.mjs",
+        "size": 1449095,
+        "mode": 420
+      }
+    ],
+    "entryCount": 30,
+    "bundled": []
+  }
+]

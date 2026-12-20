@@ -1,0 +1,318 @@
+diff --git a/src/model-catalog.ts b/src/model-catalog.ts
+index 34d7101..08251d5 100644
+--- a/src/model-catalog.ts
++++ b/src/model-catalog.ts
+@@ -18,6 +18,8 @@ export interface DiscoveredClaudeModel {
+   supportsAutoMode?: boolean;
+   /** Reported by newer Claude Code versions: whether `thinking: { type: "disabled" }` is accepted. */
+   supportsThinkingOff?: boolean;
++  /** Exact route for a static fallback row whose display value is a moving alias. */
++  nativeRoute?: string;
+ }
+
+ // Pi exposes providers/all to extensions, but not individual generated model files.
+@@ -25,6 +27,7 @@ const BUILTIN_ANTHROPIC_MODELS: Record<string, Model<"anthropic-messages">> = Ob
+   getBuiltinModels("anthropic").map((model) => [model.id, model]),
+ );
+ const NATIVE_ROUTE_BY_ID = new Map<string, string>();
++const EXPLICIT_NATIVE_ROUTE_IDS = new Set<string>();
+ const NATIVE_TOOL_CHANGES_BY_ID = new Map<string, boolean>();
+ const ADAPTIVE_THINKING_BY_ID = new Map<string, boolean>();
+ const DISABLED_THINKING_BY_ID = new Map<string, boolean>();
+@@ -32,29 +35,34 @@ const DISABLED_THINKING_BY_ID = new Map<string, boolean>();
+ const FALLBACK_DISCOVERY: DiscoveredClaudeModel[] = [
+   {
+     value: "default",
+-    resolvedModel: "claude-opus-5-5[1m]",
++    resolvedModel: "claude-opus-5-5",
++    nativeRoute: "default",
+     displayName: "Default (recommended)",
+-    description: "Opus 5.5 with 1M context · Best for everyday, complex tasks",
++    description: "Opus 5.5 · Best for everyday, complex tasks",
+     supportsEffort: true,
+     supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"],
+     supportsAdaptiveThinking: true,
+     supportsFastMode: true,
+     supportsAutoMode: true,
++    supportsThinkingOff: false,
+   },
+   {
+-    value: "opus[1m]",
+-    resolvedModel: "claude-opus-5-5[1m]",
+-    displayName: "Opus (1M context)",
+-    description: "Opus 5.5 with 1M context · Best for everyday, complex tasks",
++    value: "opus",
++    resolvedModel: "claude-opus-5-5",
++    nativeRoute: "claude-opus-5-5",
++    displayName: "Opus 5.5",
++    description: "For complex work and everyday tasks",
+     supportsEffort: true,
+     supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"],
+     supportsAdaptiveThinking: true,
+     supportsFastMode: true,
+     supportsAutoMode: true,
++    supportsThinkingOff: false,
+   },
+   {
+     value: "fable",
+     resolvedModel: "claude-fable-5-2",
++    nativeRoute: "claude-fable-5-2",
+     displayName: "Fable 5.2",
+     description: "For your toughest challenges",
+     supportsEffort: true,
+@@ -65,36 +73,63 @@ const FALLBACK_DISCOVERY: DiscoveredClaudeModel[] = [
+     supportsThinkingOff: false,
+   },
+   {
+-    value: "claude-fable-5-1[1m]",
++    value: "claude-fable-5-1",
+     resolvedModel: "claude-fable-5-1",
+-    displayName: "Fable",
+-    description: "Fable 5.1 · Most capable for the hardest and longest-running tasks",
++    displayName: "Fable 5.1",
++    description: "Most capable for your hardest and longest-running tasks",
+     supportsEffort: true,
+     supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"],
+     supportsAdaptiveThinking: true,
+     supportsAutoMode: true,
++    supportsThinkingOff: false,
+   },
+   {
+     value: "sonnet",
+-    resolvedModel: "claude-sonnet-5",
+-    displayName: "Sonnet",
+-    description: "Sonnet 5 · Efficient for routine tasks",
++    resolvedModel: "claude-sonnet-5-5",
++    nativeRoute: "claude-sonnet-5-5",
++    displayName: "Sonnet 5.5",
++    description: "Most efficient for simpler tasks",
+     supportsEffort: true,
+     supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"],
+     supportsAdaptiveThinking: true,
+     supportsAutoMode: true,
++    supportsThinkingOff: false,
+   },
+   {
+     value: "haiku",
++    resolvedModel: "claude-haiku-5-5",
++    nativeRoute: "claude-haiku-5-5",
++    displayName: "Haiku 5.5",
++    description: "Fastest for quick answers",
++    supportsEffort: true,
++    supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"],
++    supportsAdaptiveThinking: true,
++    supportsAutoMode: true,
++    supportsThinkingOff: false,
++  },
++  {
++    value: "claude-sonnet-5",
++    resolvedModel: "claude-sonnet-5",
++    displayName: "Sonnet 5",
++    description: "Efficient for routine tasks",
++    supportsEffort: true,
++    supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"],
++    supportsAdaptiveThinking: true,
++    supportsAutoMode: true,
++    supportsThinkingOff: true,
++  },
++  {
++    value: "claude-haiku-4-5-20251001",
+     resolvedModel: "claude-haiku-4-5-20251001",
+-    displayName: "Haiku",
+-    description: "Haiku 4.5 · Fastest for quick answers",
++    displayName: "Haiku 4.5",
++    description: "Fastest for quick answers",
++    supportsThinkingOff: true,
+   },
+ ];
+
+ const ALIASES: Record<string, string> = {
+-  sonnet: "claude-sonnet-5",
+-  haiku: "claude-haiku-4-5-20251001",
++  sonnet: "claude-sonnet-5-5",
++  haiku: "claude-haiku-5-5",
+   "claude-haiku-4-5": "claude-haiku-4-5-20251001",
+   opus: "claude-opus-5-5",
+   fable: "claude-fable-5-2",
+@@ -136,10 +171,6 @@ function canonicalModelId(info: DiscoveredClaudeModel): string {
+ }
+
+ function fallbackModel(info: DiscoveredClaudeModel, id: string): ClaudeCodeModel {
+-  const supported = info.supportedEffortLevels;
+-  const thinkingLevelMap = supported?.length
+-    ? (Object.fromEntries(supported.map((level) => [level, level])) as ClaudeCodeModel["thinkingLevelMap"])
+-    : undefined;
+   return {
+     id,
+     name: `${info.displayName} (Claude Code)`,
+@@ -147,7 +178,6 @@ function fallbackModel(info: DiscoveredClaudeModel, id: string): ClaudeCodeModel
+     provider: PROVIDER_ID,
+     baseUrl: "process://claude-code",
+     reasoning: info.supportsAdaptiveThinking === true || info.supportsEffort === true,
+-    ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
+     input: ["text", "image"],
+     cost: { ...ZERO_COST },
+     contextWindow:
+@@ -189,6 +219,27 @@ function fromPredecessor(
+   };
+ }
+
++const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
++
++function applyDiscoveredThinking(
++  model: ClaudeCodeModel,
++  info: DiscoveredClaudeModel,
++  canDisableThinking: boolean,
++): ClaudeCodeModel {
++  const thinkingLevelMap: NonNullable<ClaudeCodeModel["thinkingLevelMap"]> = { ...model.thinkingLevelMap };
++  if (canDisableThinking) delete thinkingLevelMap.off;
++  else thinkingLevelMap.off = null;
++
++  if (info.supportsAdaptiveThinking !== true && info.supportsEffort !== true) {
++    for (const level of ["minimal", ...EFFORT_LEVELS] as const) thinkingLevelMap[level] = null;
++  } else if (info.supportedEffortLevels) {
++    for (const level of EFFORT_LEVELS) {
++      thinkingLevelMap[level] = info.supportedEffortLevels.includes(level) ? level : null;
++    }
++  }
++  return Object.keys(thinkingLevelMap).length > 0 ? { ...model, thinkingLevelMap } : model;
++}
++
+ /** Convert a Claude Code catalog row into Pi's built-in Anthropic naming and pricing. */
+ export function modelFromDiscovery(info: DiscoveredClaudeModel): ClaudeCodeModel {
+   const id = canonicalModelId(info);
+@@ -196,7 +247,17 @@ export function modelFromDiscovery(info: DiscoveredClaudeModel): ClaudeCodeModel
+   const builtin = BUILTIN_ANTHROPIC_MODELS[builtinId];
+   const predecessor = builtin ? undefined : precedingBuiltin(builtinId);
+   const known = builtin ?? predecessor;
+-  NATIVE_ROUTE_BY_ID.set(id, info.value);
++  const resolvedWithoutSuffix = info.resolvedModel ? withoutContextSuffix(info.resolvedModel) : undefined;
++  const hasExplicitRoute =
++    info.nativeRoute !== undefined ||
++    resolvedWithoutSuffix === undefined ||
++    withoutContextSuffix(info.value) === resolvedWithoutSuffix;
++  if (hasExplicitRoute) {
++    NATIVE_ROUTE_BY_ID.set(id, info.nativeRoute ?? info.value);
++    EXPLICIT_NATIVE_ROUTE_IDS.add(id);
++  } else if (!EXPLICIT_NATIVE_ROUTE_IDS.has(id)) {
++    NATIVE_ROUTE_BY_ID.set(id, info.value);
++  }
+   NATIVE_TOOL_CHANGES_BY_ID.set(id, known?.compat?.supportsMidConvoToolChanges === true);
+   ADAPTIVE_THINKING_BY_ID.set(id, info.supportsAdaptiveThinking === true);
+   DISABLED_THINKING_BY_ID.set(
+@@ -207,8 +268,12 @@ export function modelFromDiscovery(info: DiscoveredClaudeModel): ClaudeCodeModel
+     info.supportsThinkingOff ??
+       (known ? known.thinkingLevelMap?.off !== null : info.supportsAdaptiveThinking !== true),
+   );
+-  if (builtin) return fromBuiltin(info, id, builtin);
+-  return predecessor ? fromPredecessor(info, id, predecessor) : fallbackModel(info, id);
++  const model = builtin
++    ? fromBuiltin(info, id, builtin)
++    : predecessor
++      ? fromPredecessor(info, id, predecessor)
++      : fallbackModel(info, id);
++  return applyDiscoveredThinking(model, info, supportsDisabledThinking(id));
+ }
+
+ export const CLAUDE_CODE_MODELS: ClaudeCodeModel[] = FALLBACK_DISCOVERY.map(modelFromDiscovery);
+diff --git a/src/stream.ts b/src/stream.ts
+index 648386f..847af7f 100644
+--- a/src/stream.ts
++++ b/src/stream.ts
+@@ -189,6 +189,9 @@ class EventTranslator {
+         updateUsage(this.output, this.model, event.usage);
+         break;
+       }
++      case "message_stop":
++        this.closeNonToolBlocks();
++        break;
+     }
+   }
+
+@@ -197,6 +200,7 @@ class EventTranslator {
+     usage: NativeUsage,
+     initialSystemMessages?: unknown[],
+   ): void {
++    this.assertNoOpenToolCalls();
+     const authoritative = nativeContent(message.content);
+     if (!this.sawContentEvent) {
+       this.emitComplete(authoritative);
+@@ -274,9 +278,25 @@ class EventTranslator {
+     }
+   }
+
++  private closeNonToolBlocks(): void {
++    for (const nativeIndex of [...this.nativeToContent.keys()]) {
++      const contentIndex = this.nativeToContent.get(nativeIndex)!;
++      if (this.output.content[contentIndex]?.type !== "toolCall") this.stopBlock(nativeIndex);
++    }
++  }
++
++  private assertNoOpenToolCalls(): void {
++    for (const contentIndex of this.nativeToContent.values()) {
++      if (this.output.content[contentIndex]?.type === "toolCall") {
++        throw new Error("Claude Code message_stop arrived with an incomplete tool call");
++      }
++    }
++  }
++
+   private stopBlock(nativeIndex: number): void {
+     const contentIndex = this.nativeToContent.get(nativeIndex);
+     if (contentIndex === undefined) return;
++    this.nativeToContent.delete(nativeIndex);
+     const block = this.output.content[contentIndex] as IndexedBlock | undefined;
+     if (!block) return;
+     delete (block as Partial<IndexedBlock>).nativeIndex;
+diff --git a/src/transcript.ts b/src/transcript.ts
+index f64670f..c1d3d3d 100644
+--- a/src/transcript.ts
++++ b/src/transcript.ts
+@@ -396,7 +396,10 @@ export function buildExtraBody(
+   if (options?.maxTokens !== undefined) body.max_tokens = options.maxTokens;
+
+   if (options?.reasoning) {
+-    if (supportsAdaptiveThinking(modelId)) body.thinking = { type: "adaptive", display: "summarized" };
++    if (!supportsAdaptiveThinking(modelId)) {
++      throw new Error(`Claude Code model ${modelId} does not support adaptive reasoning`);
++    }
++    body.thinking = { type: "adaptive", display: "summarized" };
+     body.output_config = {
+       effort: options.reasoning === "minimal" ? "low" : options.reasoning,
+     };
+diff --git a/src/turn-relay.ts b/src/turn-relay.ts
+index e0af7e9..5980466 100644
+--- a/src/turn-relay.ts
++++ b/src/turn-relay.ts
+@@ -16,6 +16,7 @@ export class AnthropicCapture {
+   private pending = "";
+   private readonly decoder = new TextDecoder();
+   private readonly argumentsByIndex = new Map<number, string>();
++  private readonly openToolIndices = new Set<number>();
+
+   constructor(private readonly onEvent?: (event: AnthropicStreamEvent) => void) {}
+
+@@ -54,6 +55,7 @@ export class AnthropicCapture {
+         break;
+       case "content_block_start":
+         if (this.message) this.message.content[event.index] = copy(event.content_block);
++        if (event.content_block.type === "tool_use") this.openToolIndices.add(event.index);
+         break;
+       case "content_block_delta": {
+         const block = this.message?.content[event.index];
+@@ -69,6 +71,7 @@ export class AnthropicCapture {
+         break;
+       }
+       case "content_block_stop": {
++        this.openToolIndices.delete(event.index);
+         const block = this.message?.content[event.index];
+         if (block?.type === "tool_use" && this.argumentsByIndex.has(event.index)) {
+           const raw = this.argumentsByIndex.get(event.index) ?? "";
+@@ -84,7 +87,7 @@ export class AnthropicCapture {
+         }
+         break;
+       case "message_stop":
+-        this.complete = !!this.message?.stop_reason && this.argumentsByIndex.size === 0;
++        this.complete = !!this.message?.stop_reason && this.openToolIndices.size === 0 && this.argumentsByIndex.size === 0;
+         break;
+       case "error": {
+         const { type, message } = event.error ?? {};

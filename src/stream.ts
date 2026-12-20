@@ -1,9 +1,14 @@
+import { stat } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import {
+  appendAssistantMessageDiagnostic,
   calculateCost,
   collapseSystemMessages,
   createAssistantMessageEventStream,
+  getCurrentSystemMessage,
   getCurrentSystemPrompt,
   getCurrentTools,
+  getDeclaredTools,
   getInitialSystemMessage,
   getSystemMessageText,
   type AssistantMessage,
@@ -18,14 +23,22 @@ import {
 import { describeUsageCreditsRejection } from "./billing.ts";
 import { runClaudeRequest } from "./claude-cli.ts";
 import { nativeModel, supportsNativeToolChanges } from "./model-catalog.ts";
-import type { AnthropicStreamEvent, NativeContentBlock, NativeMessage, NativeUsage } from "./native-types.ts";
+import type {
+  AnthropicStreamEvent,
+  NativeContentBlock,
+  NativeMessage,
+  NativeRefusalEvent,
+  NativeUsage,
+  RefusalStopDetails,
+} from "./native-types.ts";
 import {
   buildExtraBody,
   getInitialSystemMessages,
-  getInitialUserPrefix,
   makeReplayDiagnostic,
+  nativeToolNameMap,
   NATIVE_TOOL_CHANGES_BETA,
   prepareFrames,
+  prepareMessages,
   prepareNativeTranscript,
   prepareTools,
   TOOL_PREFIX,
@@ -59,7 +72,24 @@ function emptyUsage(): AssistantMessage["usage"] {
   };
 }
 
-function mapStopReason(reason: string | null | undefined): {
+function formatRefusalMessage(
+  stopDetails?: RefusalStopDetails | null,
+  refusalEvent?: NativeRefusalEvent,
+): string {
+  const base = "The model refused to complete the request";
+  const category = (stopDetails?.category ?? refusalEvent?.api_refusal_category)?.trim();
+  const explanation = (stopDetails?.explanation ?? refusalEvent?.api_refusal_explanation)?.trim();
+  if (category && explanation) return `${base} (category: ${category}: ${explanation})`;
+  if (category) return `${base} (category: ${category})`;
+  if (explanation) return `${base} (${explanation})`;
+  return base;
+}
+
+function mapStopReason(
+  reason: string | null | undefined,
+  stopDetails?: RefusalStopDetails | null,
+  refusalEvent?: NativeRefusalEvent,
+): {
   stopReason: StopReason;
   errorMessage?: string;
 } {
@@ -74,7 +104,7 @@ function mapStopReason(reason: string | null | undefined): {
     case "tool_use":
       return { stopReason: "toolUse" };
     case "refusal":
-      return { stopReason: "error", errorMessage: "The model refused to complete the request" };
+      return { stopReason: "error", errorMessage: formatRefusalMessage(stopDetails, refusalEvent) };
     case "sensitive":
       return { stopReason: "error", errorMessage: "Provider stopped with: sensitive" };
     default:
@@ -122,7 +152,20 @@ function comparableContent(content: AssistantMessage["content"]): unknown[] {
   });
 }
 
-function nativeContent(content: NativeContentBlock[], toolNames: Set<string>): AssistantMessage["content"] {
+// Claude can name a tool that Pi never declared. Pi's agent loop answers that
+// with a "not found" tool result the model can recover from, so the name passes
+// through rather than failing the turn. Aliased (over-long) names resolve through
+// the declared-tool map first.
+function piToolName(nativeName: string, nativeNames?: ReadonlyMap<string, string>): string {
+  const declared = nativeNames?.get(nativeName);
+  if (declared !== undefined) return declared;
+  return nativeName.startsWith(TOOL_PREFIX) ? nativeName.slice(TOOL_PREFIX.length) : nativeName;
+}
+
+function nativeContent(
+  content: NativeContentBlock[],
+  nativeNames?: ReadonlyMap<string, string>,
+): AssistantMessage["content"] {
   const converted: AssistantMessage["content"] = [];
   for (const block of content) {
     if (block.type === "text") {
@@ -141,10 +184,12 @@ function nativeContent(content: NativeContentBlock[], toolNames: Set<string>): A
         redacted: true,
       });
     } else if (block.type === "tool_use") {
-      if (!block.name.startsWith(TOOL_PREFIX)) throw new Error(`Claude Code returned unexpected tool ${block.name}`);
-      const name = block.name.slice(TOOL_PREFIX.length);
-      if (!toolNames.has(name)) throw new Error(`Claude Code returned unavailable tool ${name}`);
-      converted.push({ type: "toolCall", id: block.id, name, arguments: block.input as never });
+      converted.push({
+        type: "toolCall",
+        id: block.id,
+        name: piToolName(block.name, nativeNames),
+        arguments: block.input as never,
+      });
     }
   }
   return converted;
@@ -153,18 +198,27 @@ function nativeContent(content: NativeContentBlock[], toolNames: Set<string>): A
 class EventTranslator {
   private readonly nativeToContent = new Map<number, number>();
   private sawContentEvent = false;
+  private incompleteToolCall = false;
+  private streamStopDetails?: RefusalStopDetails | null;
 
   constructor(
     private readonly model: Model<any>,
     private readonly output: AssistantMessage,
     private readonly stream: AssistantMessageEventStream,
-    private readonly toolNames: Set<string>,
+    private readonly nativeNames?: ReadonlyMap<string, string>,
   ) {}
+
+  get stopDetails(): RefusalStopDetails | null | undefined {
+    return this.streamStopDetails;
+  }
 
   event(event: AnthropicStreamEvent): void {
     switch (event.type) {
       case "message_start":
         if (event.message.id) this.output.responseId = event.message.id;
+        if (event.message.model && event.message.model !== this.model.id) {
+          this.output.responseModel = event.message.model;
+        }
         updateUsage(this.output, this.model, event.message.usage);
         break;
       case "content_block_start":
@@ -177,25 +231,30 @@ class EventTranslator {
         this.stopBlock(event.index);
         break;
       case "message_delta": {
+        if (event.delta.stop_details !== undefined) this.streamStopDetails = event.delta.stop_details;
         if (event.delta.stop_reason) {
           this.output.rawStopReason = event.delta.stop_reason;
-          const mapped = mapStopReason(event.delta.stop_reason);
+          const mapped = mapStopReason(event.delta.stop_reason, event.delta.stop_details ?? this.streamStopDetails);
           this.output.stopReason = mapped.stopReason;
           this.output.errorMessage = mapped.errorMessage;
         }
         updateUsage(this.output, this.model, event.usage);
         break;
       }
+      case "message_stop":
+        this.closeNonToolBlocks();
+        break;
     }
   }
 
   finish(
     message: NativeMessage,
     usage: NativeUsage,
-    initialUserPrefix?: unknown[],
     initialSystemMessages?: unknown[],
+    refusalEvent?: NativeRefusalEvent,
   ): void {
-    const authoritative = nativeContent(message.content, this.toolNames);
+    this.assertNoOpenToolCalls();
+    const authoritative = nativeContent(message.content, this.nativeNames);
     if (!this.sawContentEvent) {
       this.emitComplete(authoritative);
     } else if (JSON.stringify(comparableContent(this.output.content)) !== JSON.stringify(comparableContent(authoritative))) {
@@ -203,14 +262,18 @@ class EventTranslator {
     }
 
     if (message.id) this.output.responseId = message.id;
+    if (message.model && message.model !== this.model.id) {
+      this.output.responseModel = message.model;
+    }
     updateUsage(this.output, this.model, usage);
     this.output.rawStopReason = message.stop_reason ?? undefined;
-    const mapped = mapStopReason(message.stop_reason);
+    const stopDetails = message.stop_details ?? this.streamStopDetails;
+    const mapped = mapStopReason(message.stop_reason, stopDetails, refusalEvent);
     this.output.stopReason = mapped.stopReason;
     this.output.errorMessage = mapped.errorMessage;
     this.output.diagnostics = [
       ...(this.output.diagnostics ?? []),
-      makeReplayDiagnostic(message, this.output, initialUserPrefix, initialSystemMessages) as never,
+      makeReplayDiagnostic(message, this.output, initialSystemMessages) as never,
     ];
   }
 
@@ -239,13 +302,10 @@ class EventTranslator {
       } as IndexedThinking);
       this.stream.push({ type: "thinking_start", contentIndex, partial: this.output });
     } else if (native.type === "tool_use") {
-      if (!native.name.startsWith(TOOL_PREFIX)) throw new Error(`Claude Code returned unexpected tool ${native.name}`);
-      const name = native.name.slice(TOOL_PREFIX.length);
-      if (!this.toolNames.has(name)) throw new Error(`Claude Code returned unavailable tool ${name}`);
       this.output.content.push({
         type: "toolCall",
         id: native.id,
-        name,
+        name: piToolName(native.name, this.nativeNames),
         arguments: (native.input ?? {}) as ToolCall["arguments"],
         nativeIndex,
         partialJson: "",
@@ -275,12 +335,34 @@ class EventTranslator {
     }
   }
 
+  private closeNonToolBlocks(): void {
+    for (const nativeIndex of [...this.nativeToContent.keys()]) {
+      const contentIndex = this.nativeToContent.get(nativeIndex)!;
+      if (this.output.content[contentIndex]?.type === "toolCall") this.incompleteToolCall = true;
+      else this.stopBlock(nativeIndex);
+    }
+  }
+
+  private assertNoOpenToolCalls(): void {
+    if (this.incompleteToolCall) throw new Error("Claude Code message_stop arrived with an incomplete tool call");
+    for (const contentIndex of this.nativeToContent.values()) {
+      if (this.output.content[contentIndex]?.type === "toolCall") {
+        throw new Error("Claude Code message_stop arrived with an incomplete tool call");
+      }
+    }
+  }
+
   private stopBlock(nativeIndex: number): void {
     const contentIndex = this.nativeToContent.get(nativeIndex);
     if (contentIndex === undefined) return;
+    this.nativeToContent.delete(nativeIndex);
     const block = this.output.content[contentIndex] as IndexedBlock | undefined;
     if (!block) return;
     delete (block as Partial<IndexedBlock>).nativeIndex;
+    if (block.type === "toolCall" && this.incompleteToolCall) {
+      delete (block as Partial<IndexedToolCall>).partialJson;
+      return;
+    }
     if (block.type === "text") {
       this.stream.push({ type: "text_end", contentIndex, content: block.text, partial: this.output });
     } else if (block.type === "thinking") {
@@ -328,9 +410,42 @@ export function normalizeError(error: unknown): string {
   return message;
 }
 
+const CWD_SECTION = /^<cwd>\r?\n([^\r\n]+)\r?\n<\/cwd>$/u;
+
+interface SessionCwd {
+  cwd: string;
+  rejected?: { cwd: string; reason: "malformed" | "not-absolute" | "not-a-directory" };
+}
+
+/**
+ * Pi passes no cwd to providers, but its structured system prompt carries the
+ * session cwd as the `cwd` section. Read that section by name, not by searching
+ * the rendered prompt, so project instructions or extension sections containing
+ * `<cwd>` text cannot redirect Claude Code.
+ */
+async function resolveSessionCwd(messages: TranscriptContext["messages"]): Promise<SessionCwd> {
+  const section = getCurrentSystemMessage(messages)?.sections?.cwd;
+  if (section == null) return { cwd: process.cwd() };
+  const requested = CWD_SECTION.exec(section)?.[1];
+  if (requested === undefined) {
+    return { cwd: process.cwd(), rejected: { cwd: section, reason: "malformed" } };
+  }
+  if (!isAbsolute(requested)) {
+    return { cwd: process.cwd(), rejected: { cwd: requested, reason: "not-absolute" } };
+  }
+  const isDirectory = await stat(requested).then(
+    (stats) => stats.isDirectory(),
+    () => false,
+  );
+  if (!isDirectory) {
+    return { cwd: process.cwd(), rejected: { cwd: requested, reason: "not-a-directory" } };
+  }
+  return { cwd: requested };
+}
+
 export function streamClaudeCode(
   model: Model<any>,
-  context: TranscriptContext,
+  sourceContext: TranscriptContext,
   options?: SimpleStreamOptions,
 ): AssistantMessageEventStream {
   const stream = createAssistantMessageEventStream();
@@ -347,6 +462,7 @@ export function streamClaudeCode(
 
   void (async () => {
     try {
+      const context = { ...sourceContext, messages: prepareMessages(sourceContext.messages, model) };
       const nativeTranscript = prepareNativeTranscript(
         context.messages,
         supportsNativeToolChanges(model.id),
@@ -360,42 +476,130 @@ export function streamClaudeCode(
         : getCurrentSystemPrompt(transcript.messages);
       const tools = getCurrentTools(transcript.messages);
       const frames = prepareFrames(transcript.messages);
-      const initialUserPrefix = getInitialUserPrefix(transcript.messages);
       const initialSystemMessages = getInitialSystemMessages(transcript.messages);
       const preparedTools = prepareTools(tools);
+      const sessionCwd = await resolveSessionCwd(transcript.messages);
+      if (sessionCwd.rejected) {
+        appendAssistantMessageDiagnostic(output, {
+          type: "claude-code.session-cwd-fallback",
+          timestamp: Date.now(),
+          details: sessionCwd.rejected as never,
+        });
+      }
+      // Claude Code otherwise caps output at its own default (32k), far below
+      // 128k models' limit, causing high-effort thinking to truncate prematurely.
+      const maxTokens = options?.maxTokens ?? (model.maxTokens > 0 ? model.maxTokens : undefined);
       const extraBody = buildExtraBody(
         model.id,
         nativeTranscript?.requestTools ?? preparedTools.nativeTools,
-        options,
+        maxTokens !== undefined ? { ...options, maxTokens } : options,
       );
-      const translator = new EventTranslator(model, output, stream, preparedTools.names);
+      const translator = new EventTranslator(
+        model,
+        output,
+        stream,
+        nativeToolNameMap(getDeclaredTools(context.messages)),
+      );
 
-      stream.push({ type: "start", partial: output });
+      let requestModel = nativeModel(model.id);
+      let requestSystemPrompt = systemPrompt;
+      let requestFrames = frames;
+      let requestExtraBody = extraBody;
+      let requestBetas = nativeTranscript ? [NATIVE_TOOL_CHANGES_BETA] : undefined;
+      if (options?.onPayload) {
+        const initialPayload = {
+          model: requestModel,
+          systemPrompt: requestSystemPrompt,
+          frames: requestFrames,
+          extraBody: requestExtraBody,
+          ...(requestBetas ? { betas: requestBetas } : {}),
+        };
+        const replacement = await options.onPayload(initialPayload, model);
+        if (replacement && typeof replacement === "object" && !Array.isArray(replacement)) {
+          const record = replacement as Record<string, unknown>;
+          if (typeof record.model === "string") requestModel = record.model;
+          if (typeof record.systemPrompt === "string") requestSystemPrompt = record.systemPrompt;
+          if (Array.isArray(record.frames)) requestFrames = record.frames as typeof frames;
+          if (record.extraBody && typeof record.extraBody === "object" && !Array.isArray(record.extraBody)) {
+            requestExtraBody = record.extraBody as Record<string, unknown>;
+          }
+          if (Array.isArray(record.betas) && record.betas.every((beta) => typeof beta === "string")) {
+            requestBetas = record.betas as string[];
+          }
+        }
+      }
+
+      let started = false;
+      const ensureStarted = (): void => {
+        if (started) return;
+        started = true;
+        stream.push({ type: "start", partial: output });
+      };
+
+      let providerEventChain: Promise<void> | undefined;
+      let providerEventError: unknown;
+      const observeProviderEvent = (event: AnthropicStreamEvent): void => {
+        if (!options?.onProviderStreamEvent || providerEventError !== undefined) return;
+        const invoke = () => options.onProviderStreamEvent?.(event, model);
+        if (providerEventChain) {
+          providerEventChain = providerEventChain
+            .then(invoke)
+            .catch((error: unknown) => {
+              if (providerEventError === undefined) providerEventError = error;
+            });
+          return;
+        }
+        try {
+          const result = invoke();
+          if (result && typeof (result as PromiseLike<void>).then === "function") {
+            providerEventChain = Promise.resolve(result).catch((error: unknown) => {
+              if (providerEventError === undefined) providerEventError = error;
+            });
+          }
+        } catch (error) {
+          providerEventError = error;
+        }
+      };
+
       const response = await runClaudeRequest({
-        model: nativeModel(model.id),
-        cwd: process.cwd(),
-        frames,
-        systemPrompt,
+        model: requestModel,
+        cwd: sessionCwd.cwd,
+        frames: requestFrames,
+        systemPrompt: requestSystemPrompt,
         manifest: preparedTools.manifest,
-        extraBody,
-        toolNames: preparedTools.names,
+        extraBody: requestExtraBody,
         signal: options?.signal,
         timeoutMs: options?.timeoutMs,
         env: options?.env,
-        initialUserPrefix,
         initialSystemMessages,
         nativeSystemInjections: nativeTranscript?.systemInjections,
-        betas: nativeTranscript ? [NATIVE_TOOL_CHANGES_BETA] : undefined,
-        sessionId: options?.cacheRetention === "none" ? undefined : options?.sessionId,
-        onEvent: (event) => translator.event(event),
+        betas: requestBetas,
+        // A replay that must not touch continuation state (Pi's cache warming: the last request again, capped at
+        // one output token) runs on a one-shot process. Its output cap changes the launch fingerprint, so in the
+        // session's slot it would close the retained process and leave the next real turn to start another.
+        sessionId:
+          options?.cacheRetention === "none" || options?.disableContinuation ? undefined : options?.sessionId,
+        onStart: () => {
+          ensureStarted();
+        },
+        onResponse: options?.onResponse
+          ? async (providerResponse) => {
+              ensureStarted();
+              await options.onResponse?.(providerResponse, model);
+            }
+          : undefined,
+        onEvent: (event) => {
+          ensureStarted();
+          observeProviderEvent(event);
+          translator.event(event);
+        },
       });
-      translator.finish(
-        response.message,
-        response.usage,
-        response.initialUserPrefix,
-        response.initialSystemMessages,
-      );
+      await providerEventChain;
+      if (providerEventError !== undefined) throw providerEventError;
+      ensureStarted();
+      translator.finish(response.message, response.usage, response.initialSystemMessages, response.refusal);
       output.providerThinkingLevel = options?.reasoning;
+      const effectiveStopDetails = response.message.stop_details ?? translator.stopDetails;
       output.diagnostics = [
         ...(output.diagnostics ?? []),
         {
@@ -409,6 +613,19 @@ export function streamClaudeCode(
                 type: "claude-code.rate-limit",
                 timestamp: Date.now(),
                 details: response.rateLimit as never,
+              },
+            ]
+          : []),
+        ...(response.message.stop_reason === "refusal" || response.refusal || effectiveStopDetails
+          ? [
+              {
+                type: "claude-code.refusal",
+                timestamp: Date.now(),
+                details: {
+                  ...(effectiveStopDetails ? { stopDetails: effectiveStopDetails } : {}),
+                  ...(response.refusal ? { event: response.refusal } : {}),
+                  ...(response.relay.requestId ? { requestId: response.relay.requestId } : {}),
+                } as never,
               },
             ]
           : []),

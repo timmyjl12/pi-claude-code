@@ -1,0 +1,6 @@
+{
+  "version": "2.1.332",
+  "expectedWin32X64": "e6652f9170a07df45f1db3e0520f1df0f7b385181ff74f70f49398a67b5fd320",
+  "actualWin32X64": "e6652f9170a07df45f1db3e0520f1df0f7b385181ff74f70f49398a67b5fd320",
+  "matches": true
+}

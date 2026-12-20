@@ -1,0 +1,3 @@
+upstream_commit=d5b5e04c314d3452d357174d16d10dda34daa2d2
+upstream_date=2026-11-05 22:00:27 +0100
+upstream_subject=fix: rebuild user messages from Pi history to drop native reminders (#27)

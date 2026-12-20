@@ -1,6 +1,7 @@
 import * as http from "node:http";
 import * as https from "node:https";
 import { randomBytes } from "node:crypto";
+import * as net from "node:net";
 import type { AddressInfo } from "node:net";
 import type { AnthropicStreamEvent, NativeContentBlock, NativeMessage } from "./native-types.ts";
 
@@ -11,11 +12,15 @@ function copy<T>(value: T): T {
 export class AnthropicCapture {
   message?: NativeMessage;
   complete = false;
+  incompleteToolCall = false;
   /** Error reported inside an otherwise successful (HTTP 200) event stream. */
   error?: string;
+  /** Anthropic error type reported inside an HTTP 200 event stream (e.g. `api_error`, `overloaded_error`). */
+  errorType?: string;
   private pending = "";
   private readonly decoder = new TextDecoder();
   private readonly argumentsByIndex = new Map<number, string>();
+  private readonly openToolIndices = new Set<number>();
 
   constructor(private readonly onEvent?: (event: AnthropicStreamEvent) => void) {}
 
@@ -54,6 +59,7 @@ export class AnthropicCapture {
         break;
       case "content_block_start":
         if (this.message) this.message.content[event.index] = copy(event.content_block);
+        if (event.content_block.type === "tool_use") this.openToolIndices.add(event.index);
         break;
       case "content_block_delta": {
         const block = this.message?.content[event.index];
@@ -69,6 +75,7 @@ export class AnthropicCapture {
         break;
       }
       case "content_block_stop": {
+        this.openToolIndices.delete(event.index);
         const block = this.message?.content[event.index];
         if (block?.type === "tool_use" && this.argumentsByIndex.has(event.index)) {
           const raw = this.argumentsByIndex.get(event.index) ?? "";
@@ -84,10 +91,12 @@ export class AnthropicCapture {
         }
         break;
       case "message_stop":
-        this.complete = !!this.message?.stop_reason && this.argumentsByIndex.size === 0;
+        this.incompleteToolCall ||= this.openToolIndices.size > 0 || this.argumentsByIndex.size > 0;
+        this.complete = !!this.message?.stop_reason && !this.incompleteToolCall;
         break;
       case "error": {
         const { type, message } = event.error ?? {};
+        this.errorType = typeof type === "string" && type ? type : undefined;
         this.error = [type, message].filter(Boolean).join(": ") || "unknown stream error";
         break;
       }
@@ -110,6 +119,68 @@ const STRIPPED_REQUEST_HEADERS = new Set([
 ]);
 
 const STRIPPED_RESPONSE_HEADERS = new Set(["connection", "transfer-encoding", "server", "date"]);
+const MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Per-address connect budget for Node's Happy Eyeballs. The 250 ms default
+ * abandons IPv4 handshakes that need a retransmitted SYN; api.anthropic.com has
+ * a single IPv4 address, so on hosts without an IPv6 route the request then
+ * fails with AggregateError [ETIMEDOUT, ENETUNREACH]. 5 s covers two SYN
+ * retransmissions (~1 s and ~3 s). A larger process default is kept.
+ */
+const MIN_CONNECT_ATTEMPT_TIMEOUT_MS = 5_000;
+
+// Reuse upstream TCP/TLS connections across turns and across freshly spawned
+// Claude Code workers (e.g. after tool-use boundaries). Node unrefs idle
+// keep-alive sockets automatically so the pool never keeps the process alive.
+const UPSTREAM_HTTPS_AGENT = new https.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15_000,
+  maxSockets: 16,
+  maxFreeSockets: 4,
+});
+const UPSTREAM_HTTP_AGENT = new http.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15_000,
+  maxSockets: 16,
+  maxFreeSockets: 4,
+});
+
+class RequestBodyTooLargeError extends Error {
+  constructor() {
+    super(`Claude Code request body exceeds ${MAX_REQUEST_BODY_BYTES} bytes`);
+  }
+}
+
+/**
+ * Describe a relay failure without losing what Node puts outside `message`:
+ * connection errors carry their reason in `code`, and a connection attempt to
+ * every address of a host fails with an `AggregateError` that has no message.
+ */
+export function describeFailure(error: unknown): string {
+  if (!(error instanceof Error)) return "UnknownError";
+  let text = error.message ? `${error.name}: ${error.message}` : error.name;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === "string" && !text.includes(code)) text += ` (${code})`;
+  if (error instanceof AggregateError && error.errors.length > 0) {
+    text += ` [${error.errors.map(describeFailure).join("; ")}]`;
+  }
+  return text;
+}
+
+export interface TurnRelayResponseInfo {
+  status: number;
+  headers: Record<string, string>;
+}
+
+function flattenResponseHeaders(headers: http.IncomingHttpHeaders): Record<string, string> {
+  const flat: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (value === undefined) continue;
+    flat[name] = Array.isArray(value) ? value.join(", ") : value;
+  }
+  return flat;
+}
 
 export class TurnRelay {
   capture: AnthropicCapture;
@@ -118,6 +189,8 @@ export class TurnRelay {
   status?: number;
   requestId?: string;
   failure?: string;
+  /** The upstream request failed before Anthropic sent a response status. */
+  upstreamFailed = false;
   errorBody = Buffer.alloc(0);
   originalRequestBody?: Buffer;
   requestBody?: Buffer;
@@ -126,12 +199,14 @@ export class TurnRelay {
   private readonly prefix = `/turn/${randomBytes(32).toString("base64url")}`;
   private readonly server: http.Server;
   private readonly sockets = new Set<Destroyable>();
+  private readonly cancelWaiters = new Set<(error: Error) => void>();
   private readonly active = new Set<Promise<void>>();
   private cancelled = false;
   private closed = false;
   private baseUrl?: string;
   private transformRequest?: (body: Buffer) => Buffer;
   private requestBetas: string[] = [];
+  private onResponse?: (response: TurnRelayResponseInfo) => void | Promise<void>;
 
   constructor(
     upstream = "https://api.anthropic.com",
@@ -139,6 +214,7 @@ export class TurnRelay {
     onEvent?: (event: AnthropicStreamEvent) => void,
     transformRequest?: (body: Buffer) => Buffer,
     requestBetas: string[] = [],
+    onResponse?: (response: TurnRelayResponseInfo) => void | Promise<void>,
   ) {
     this.upstream = new URL(upstream);
     const loopback = ["127.0.0.1", "::1", "localhost"].includes(this.upstream.hostname);
@@ -154,6 +230,7 @@ export class TurnRelay {
     this.capture = new AnthropicCapture(onEvent);
     this.transformRequest = transformRequest;
     this.requestBetas = requestBetas;
+    this.onResponse = onResponse;
     this.server = http.createServer((request, response) => {
       const operation = this.handle(request, response).finally(() => this.active.delete(operation));
       this.active.add(operation);
@@ -165,6 +242,7 @@ export class TurnRelay {
     onEvent?: (event: AnthropicStreamEvent) => void,
     transformRequest?: (body: Buffer) => Buffer,
     requestBetas: string[] = [],
+    onResponse?: (response: TurnRelayResponseInfo) => void | Promise<void>,
   ): void {
     if (this.closed) throw new Error("Claude Code turn relay is closed");
     if (this.active.size > 0) throw new Error("Claude Code turn relay still has an active request");
@@ -174,19 +252,27 @@ export class TurnRelay {
     this.status = undefined;
     this.requestId = undefined;
     this.failure = undefined;
+    this.upstreamFailed = false;
     this.errorBody = Buffer.alloc(0);
     this.originalRequestBody = undefined;
     this.requestBody = undefined;
     this.transformRequest = transformRequest;
     this.requestBetas = requestBetas;
+    this.onResponse = onResponse;
     this.cancelled = false;
   }
 
   /** Disarm the current turn without closing the worker-scoped HTTP server. */
   finishTurn(): void {
+    this.originalRequestBody = undefined;
+    this.requestBody = undefined;
+    this.onResponse = undefined;
     if (this.cancelled) return;
     this.cancelled = true;
-    for (const socket of this.sockets) socket.destroy(new Error("Claude Code request aborted"));
+    const cancelError = new Error("Claude Code request aborted");
+    for (const waiter of this.cancelWaiters) waiter(cancelError);
+    this.cancelWaiters.clear();
+    for (const socket of this.sockets) socket.destroy(cancelError);
     this.sockets.clear();
     this.server.closeAllConnections?.();
   }
@@ -197,6 +283,7 @@ export class TurnRelay {
       this.server.once("error", onError);
       this.server.listen(0, "127.0.0.1", () => {
         this.server.off("error", onError);
+        this.server.unref();
         resolve();
       });
     });
@@ -257,11 +344,13 @@ export class TurnRelay {
     this.sockets.add(response);
 
     let upstreamRequest: http.ClientRequest | undefined;
+    let upstreamResponseRef: http.IncomingMessage | undefined;
+    let upstreamEnded = false;
     try {
-      let body = await this.readBody(request);
-      this.originalRequestBody = Buffer.from(body);
-      if (this.transformRequest) body = this.transformRequest(body);
-      this.requestBody = Buffer.from(body);
+      const originalBody = await this.readBody(request);
+      this.originalRequestBody = originalBody;
+      const body = this.transformRequest?.(originalBody) ?? originalBody;
+      this.requestBody = body;
       if (this.cancelled) return;
 
       const headers: http.OutgoingHttpHeaders = {};
@@ -284,26 +373,84 @@ export class TurnRelay {
 
       const pathPrefix = this.upstream.pathname.replace(/\/$/u, "");
       const transport = this.upstream.protocol === "https:" ? https : http;
-      upstreamRequest = transport.request({
+      const agent = this.upstream.protocol === "https:" ? UPSTREAM_HTTPS_AGENT : UPSTREAM_HTTP_AGENT;
+      const requestOptions: https.RequestOptions & Pick<net.TcpNetConnectOpts, "autoSelectFamilyAttemptTimeout"> = {
         protocol: this.upstream.protocol,
         hostname: this.upstream.hostname,
         port: this.upstream.port || undefined,
         method: "POST",
         path: `${pathPrefix}/v1/messages${requestUrl.search}`,
         headers,
+        agent,
         timeout: this.timeoutMs,
-      });
+        autoSelectFamilyAttemptTimeout: Math.max(
+          MIN_CONNECT_ATTEMPT_TIMEOUT_MS,
+          net.getDefaultAutoSelectFamilyAttemptTimeout(),
+        ),
+      };
+      upstreamRequest = transport.request(requestOptions);
       this.sockets.add(upstreamRequest);
+      upstreamRequest.on("timeout", () => {
+        const timeoutError = new Error("Claude Code upstream request timed out");
+        upstreamRequest?.destroy(timeoutError);
+        upstreamResponseRef?.destroy(timeoutError);
+      });
 
       const upstreamResponse = await new Promise<http.IncomingMessage>((resolve, reject) => {
-        upstreamRequest!.once("response", resolve);
-        upstreamRequest!.once("error", reject);
+        let settled = false;
+        const cleanup = () => {
+          clearTimeout(waitTimer);
+          this.cancelWaiters.delete(onCancel);
+          upstreamRequest!.off("response", onResponse);
+          upstreamRequest!.off("error", onError);
+        };
+        const onResponse = (res: http.IncomingMessage) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          upstreamRequest!.on("error", () => undefined);
+          resolve(res);
+        };
+        const onError = (error: Error) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(error);
+        };
+        const onCancel = (error: Error) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          upstreamRequest!.on("error", () => undefined);
+          upstreamRequest!.destroy(error);
+          reject(error);
+        };
+        // Bound queue wait (e.g. while all pooled sockets are busy) as well as socket I/O.
+        const waitTimer = setTimeout(() => {
+          onCancel(new Error("Claude Code upstream request timed out"));
+        }, this.timeoutMs);
+        waitTimer.unref?.();
+        this.cancelWaiters.add(onCancel);
+        upstreamRequest!.once("response", onResponse);
+        upstreamRequest!.once("error", onError);
+        if (this.cancelled) {
+          onCancel(new Error("Claude Code request aborted"));
+          return;
+        }
         upstreamRequest!.end(body);
       });
+      upstreamResponseRef = upstreamResponse;
       this.sockets.add(upstreamResponse);
       this.status = upstreamResponse.statusCode;
       this.requestId =
         String(upstreamResponse.headers["request-id"] ?? upstreamResponse.headers["x-request-id"] ?? "") || undefined;
+
+      if (this.onResponse) {
+        await this.onResponse({
+          status: upstreamResponse.statusCode ?? 0,
+          headers: flattenResponseHeaders(upstreamResponse.headers),
+        });
+      }
 
       const responseHeaders: http.OutgoingHttpHeaders = {};
       for (const [name, value] of Object.entries(upstreamResponse.headers)) {
@@ -320,17 +467,35 @@ export class TurnRelay {
         }
         if (!response.write(chunk)) await this.waitForDrain(response);
       }
+      upstreamEnded = true;
       if (this.status === 200) this.capture.finish();
       response.end();
     } catch (error) {
-      this.failure = error instanceof Error ? error.name : "UnknownError";
-      if (!response.headersSent) response.writeHead(this.cancelled ? 499 : 502).end();
+      this.failure = describeFailure(error);
+      this.upstreamFailed = upstreamRequest !== undefined && this.status === undefined && !this.cancelled;
+      if (error instanceof RequestBodyTooLargeError && !response.headersSent) {
+        const body = Buffer.from(
+          JSON.stringify({
+            type: "error",
+            error: { type: "invalid_request_error", message: error.message },
+          }),
+        );
+        response.writeHead(413, {
+          "content-type": "application/json",
+          "content-length": body.length,
+        });
+        request.resume();
+        response.end(body);
+      } else if (!response.headersSent) response.writeHead(this.cancelled ? 499 : 502).end();
       else response.destroy();
     } finally {
       if (upstreamRequest) this.sockets.delete(upstreamRequest);
+      if (upstreamResponseRef) this.sockets.delete(upstreamResponseRef);
       this.sockets.delete(request);
       this.sockets.delete(response);
-      upstreamRequest?.destroy();
+      // Only destroy the upstream request when the response did not finish cleanly;
+      // destroying a completed request would tear down the pooled keep-alive socket.
+      if (!upstreamEnded) upstreamRequest?.destroy();
     }
   }
 
@@ -360,8 +525,52 @@ export class TurnRelay {
   }
 
   private async readBody(request: http.IncomingMessage): Promise<Buffer> {
+    const declaredLength = Number(request.headers["content-length"]);
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_REQUEST_BODY_BYTES) {
+      request.resume();
+      throw new RequestBodyTooLargeError();
+    }
+
     const chunks: Buffer[] = [];
-    for await (const rawChunk of request) chunks.push(Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk));
-    return Buffer.concat(chunks);
+    let length = 0;
+    return new Promise<Buffer>((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        request.off("data", onData);
+        request.off("end", onEnd);
+        request.off("error", onError);
+        request.off("aborted", onAborted);
+        request.off("close", onClose);
+      };
+      const onData = (rawChunk: Buffer) => {
+        if (settled) return;
+        if (length + rawChunk.length > MAX_REQUEST_BODY_BYTES) {
+          settled = true;
+          chunks.length = 0;
+          length = 0;
+          reject(new RequestBodyTooLargeError());
+          return;
+        }
+        chunks.push(rawChunk);
+        length += rawChunk.length;
+      };
+      const onEnd = () => {
+        if (!settled) resolve(chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, length));
+        settled = true;
+        cleanup();
+      };
+      const onError = (error: Error) => {
+        if (!settled) reject(error);
+        settled = true;
+        cleanup();
+      };
+      const onAborted = () => onError(new Error("Claude Code request body was aborted"));
+      const onClose = () => onError(new Error("Claude Code request body connection closed"));
+      request.on("data", onData);
+      request.once("end", onEnd);
+      request.once("error", onError);
+      request.once("aborted", onAborted);
+      request.once("close", onClose);
+    });
   }
 }

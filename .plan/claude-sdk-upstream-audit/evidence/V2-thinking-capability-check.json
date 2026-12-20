@@ -1,0 +1,70 @@
+{
+  "haiku": {
+    "mappedId": "claude-haiku-5-5",
+    "liveSupportsEffort": true,
+    "liveSupportedEffortLevels": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "liveSupportsAdaptiveThinking": true,
+    "liveSupportsThinkingOff": false,
+    "supportsDisabledThinkingDirect": false,
+    "piSupportedThinkingLevels": [
+      "off",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "extraBodyHigh": {
+      "tools": [],
+      "thinking": {
+        "type": "adaptive",
+        "display": "summarized"
+      },
+      "output_config": {
+        "effort": "high"
+      }
+    },
+    "extraBodyUnset": {
+      "tools": [],
+      "thinking": {
+        "type": "adaptive"
+      },
+      "output_config": {
+        "effort": "low"
+      }
+    }
+  },
+  "claude-haiku-4-5-20251001": {
+    "mappedId": "claude-haiku-4-5-20251001",
+    "liveSupportsThinkingOff": true,
+    "supportsDisabledThinkingDirect": true,
+    "piSupportedThinkingLevels": [
+      "off",
+      "minimal",
+      "low",
+      "medium",
+      "high"
+    ],
+    "extraBodyHigh": {
+      "tools": [],
+      "output_config": {
+        "effort": "high"
+      }
+    },
+    "extraBodyUnset": {
+      "tools": [],
+      "thinking": {
+        "type": "disabled"
+      },
+      "context_management": {
+        "edits": []
+      }
+    }
+  }
+}

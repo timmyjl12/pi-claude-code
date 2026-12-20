@@ -1,0 +1,11 @@
+{
+  "requiredFilesMissing": [],
+  "packageLockName": true,
+  "packageLockVersion": true,
+  "piAiRange": true,
+  "piCodingRange": true,
+  "nodeTypesRange": true,
+  "installedPiAi": "1.6.1",
+  "installedPiCoding": "1.6.1",
+  "installedNodeTypes": "22.20.7"
+}

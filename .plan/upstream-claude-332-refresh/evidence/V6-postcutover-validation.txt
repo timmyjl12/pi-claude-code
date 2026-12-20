@@ -1,0 +1,103 @@
+=== post-cutover npm test ===
+
+> @timmyjl12/pi-claude-code@0.1.2 test
+> node --disable-warning=DEP0205 --import jiti/register --test tests/*.test.ts
+
+✔ rewrites usage-credit rejections into non-retryable billing errors (1.2338ms)
+✔ usage credits are opt-in (0.2451ms)
+✔ stops when Claude Code reports a request was charged to usage credits (3244.7079ms)
+✔ stabilizes Claude Code's native replay reminders and cache breakpoint (2.5598ms)
+✔ strips reminders when the first user message carries none (issue #27) (0.4368ms)
+✔ strips reminder tails from tool results whatever their separator or subset (0.251ms)
+✔ strips reminder blocks from text-array tool results and keeps Claude Code's images (0.4981ms)
+✔ keeps user-authored reminder-like text and ordinary output unchanged (0.267ms)
+✔ moves a breakpoint on a dropped reminder to the canonical tail (0.1675ms)
+✔ refuses requests that do not line up with Pi's history (0.429ms)
+✔ injects native system history at assistant boundaries (0.2783ms)
+✔ keeps one breakpoint in a pre-marked multi-block final message (issue #10) (0.3338ms)
+✔ rejects ANTHROPIC_AUTH_TOKEN for model discovery and requests (1.9435ms)
+✔ rejects ANTHROPIC_BASE_URL for model discovery and requests (0.8318ms)
+✔ rejects ANTHROPIC_FOUNDRY_API_KEY for model discovery and requests (0.7363ms)
+✔ rejects CLAUDE_CODE_USE_BEDROCK for model discovery and requests (0.6851ms)
+✔ rejects CLAUDE_CODE_USE_VERTEX for model discovery and requests (0.7411ms)
+✔ rejects CLAUDE_CODE_USE_FOUNDRY for model discovery and requests (1.0572ms)
+✔ runs a request through a stream-json Claude executable with an inherited API key (10029.0964ms)
+✔ reports a dropped upstream stream as a retryable error (1000.7914ms)
+✔ reports an incomplete tool call without claiming message_stop was missing (1010.0447ms)
+✔ reports an upstream connection lost before a response as a retryable error (2029.8644ms)
+✔ reports upstream 5xx as retryable and keeps 4xx non-retryable (1881.2758ms)
+✔ loads an installed extension without local peer dependencies (1207.6448ms)
+✔ fallback catalog matches Claude Code's selectable model families (2.3051ms)
+✔ maps discovered aliases to stable canonical Pi model ids (0.9989ms)
+✔ a point release missing from Pi's catalog inherits its predecessor's limits (0.5276ms)
+✔ explicit model routes do not depend on discovery order (0.1675ms)
+✔ live thinking capabilities constrain Pi's selectable levels (0.2297ms)
+✔ alias-only discovery and retargeting keep exact model IDs stable (0.1536ms)
+✔ effort cannot expose levels without adaptive thinking (0.1291ms)
+✔ selector and request use the same normalized effort allowlist (0.1671ms)
+✔ default and context-variant routes stay stable in either discovery order (0.2298ms)
+✔ Claude Code's supportsThinkingOff overrides the catalog's guess (0.25ms)
+▶ model discovery allows the served catalog while preserving explicit privacy choices
+  ✔ discovers models beyond the built-in lineup without enabling updates or uploads (192.326ms)
+  ✔ honors inherited CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC (123.2384ms)
+  ✔ honors inherited DISABLE_TELEMETRY (116.1991ms)
+  ✔ honors inherited DO_NOT_TRACK (99.0963ms)
+  ✔ honors inherited DISABLE_GROWTHBOOK (184.1509ms)
+  ✔ preserves non-empty privacy values verbatim, including zero (91.4029ms)
+✔ model discovery allows the served catalog while preserving explicit privacy choices (815.9609ms)
+✔ a burst of availability checks starts one Claude Code process, then reuses the answer (554.4076ms)
+✔ a cached failure answers availability checks but never an authoritative request path (544.1757ms)
+✔ a caller that aborts stops waiting without cancelling the probe the others share (239.5495ms)
+✔ catalog discovery is shared and cached, and a failure is remembered briefly (428.4684ms)
+✔ process reservations preserve continuation without serializing cold starts (6784.8679ms)
+✔ incremental frame digests preserve canonical parity without rereading the prefix (10.3927ms)
+✔ delivers queued events in order before end (0.5852ms)
+✔ shares one watchdog and abort listener across 5000 pending event deliveries (38.1483ms)
+✔ refreshes the idle watchdog for each event and cleans up after timeout (157.0471ms)
+✔ abort rejects the pending event and removes the shared listener (0.6492ms)
+✔ hands Pi a tool call for a tool it never declared (1354.6293ms)
+✔ a cache-warming replay leaves the session's retained Claude process alone (2057.5211ms)
+▶ closes cut text and thinking blocks exactly once at message_stop
+  ✔ text (1047.4244ms)
+  ✔ thinking (1043.854ms)
+✔ closes cut text and thinking blocks exactly once at message_stop (2092.033ms)
+✔ does not duplicate a text block closed before message_stop (1192.2544ms)
+✔ rejects a zero-delta tool block left open at message_stop (987.1691ms)
+✔ a tool stop after message_stop cannot complete the tool call (966.2937ms)
+✔ a mixed cut closes text but rejects the late tool block (979.9549ms)
+✔ prepares replay frames and groups tool results (1.1272ms)
+✔ replays native signed blocks only while the visible projection is unchanged (1.1953ms)
+✔ builds cache-stable native tool declarations and chronological system changes (1.3451ms)
+✔ normalizes tool schemas and builds native generation fields (2.4121ms)
+✔ keeps native replay only for the same model without changing the source history (0.9466ms)
+✔ normalizes foreign tool call ids and drops foreign reasoning before replay (0.7631ms)
+✔ relays one upstream Messages request and captures its SSE response (100.516ms)
+✔ rejects declared and chunked bodies above 16 MiB without contacting upstream (270.4925ms)
+✔ releases request-body ownership at turn finish without duplicate unchanged buffers (55.9707ms)
+✔ surfaces an error event from an otherwise successful SSE stream (11.0282ms)
+✔ does not complete a zero-delta tool block at message_stop (0.4708ms)
+✔ captures a normally closed tool call (0.2294ms)
+✔ a late tool stop cannot complete a cut tool call (0.1523ms)
+✔ describes relay failures with their error code and nested errors (0.175ms)
+✔ launches a .cmd shim from a path with spaces and preserves every argument (1353.1797ms)
+✔ launches a .ps1 script through PowerShell and preserves every argument (11332.8995ms)
+✔ reports Claude Code status through a .cmd shim (31.7341ms)
+✔ reports Claude Code status through a .ps1 script (359.7907ms)
+✔ reports a failed status process as a diagnostic, not as a logout (422.1831ms)
+✔ readiness errors surface the status diagnostic instead of a login hint (37.8743ms)
+✔ spawns native executables directly without shell argument rewriting (695.9922ms)
+ℹ tests 81
+ℹ suites 0
+ℹ pass 81
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16605.4552
+=== post-cutover npm run check ===
+
+> @timmyjl12/pi-claude-code@0.1.2 check
+> tsc --noEmit
+
+=== post-cutover Claude Code version ===
+2.1.332 (Claude Code)

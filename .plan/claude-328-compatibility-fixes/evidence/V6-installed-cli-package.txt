@@ -1,0 +1,2 @@
+C:\Users\timmy\AppData\Local\nvs\default -> .\
+`-- @anthropic-ai/claude-code@2.1.328

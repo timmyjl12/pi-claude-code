@@ -1,0 +1,15 @@
+{
+  "local_link_count": 25,
+  "missing": [],
+  "has_upstream_verdict": true,
+  "has_no_sdk_dependency_verdict": true,
+  "has_f1_stream_fix": true,
+  "has_f2_structural_route_fix": true,
+  "has_f3_capability_fix": true,
+  "independent_review_completed": true,
+  "no_pending_review": true,
+  "text_gap_reproduced": true,
+  "zero_delta_tool_gap_reproduced": true,
+  "explicit_route_gaps_reproduced": true,
+  "passed": true
+}

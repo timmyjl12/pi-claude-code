@@ -1,0 +1,252 @@
+{
+  "status": {
+    "available": true,
+    "loggedIn": true,
+    "subscription": true,
+    "command": "C:\\Users\\timmy\\AppData\\Local\\Temp\\pi-claude-code-332-audit-9132568ec35b48628cc733c86266159f\\cli-win\\package\\claude.exe",
+    "authMethod": "claude.ai",
+    "plan": "max"
+  },
+  "count": 14,
+  "uniqueIds": 14,
+  "defaultRoute": "default",
+  "allRoutesExact": true,
+  "models": [
+    {
+      "value": "default",
+      "id": "default",
+      "nativeRoute": "default",
+      "expectedRoute": "default",
+      "exactRoute": true,
+      "supportsDisabledThinking": false,
+      "defaultEffort": "low",
+      "thinkingLevelMap": {
+        "off": null,
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "xhigh",
+        "max": "max"
+      }
+    },
+    {
+      "value": "opus",
+      "id": "claude-opus-5-5",
+      "nativeRoute": "claude-opus-5-5",
+      "expectedRoute": "claude-opus-5-5",
+      "exactRoute": true,
+      "supportsDisabledThinking": false,
+      "defaultEffort": "low",
+      "thinkingLevelMap": {
+        "off": null,
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "xhigh",
+        "max": "max"
+      }
+    },
+    {
+      "value": "fable",
+      "id": "claude-fable-5-2",
+      "nativeRoute": "claude-fable-5-2",
+      "expectedRoute": "claude-fable-5-2",
+      "exactRoute": true,
+      "supportsDisabledThinking": false,
+      "defaultEffort": "low",
+      "thinkingLevelMap": {
+        "off": null,
+        "xhigh": "xhigh",
+        "max": "max",
+        "low": "low",
+        "medium": "medium",
+        "high": "high"
+      }
+    },
+    {
+      "value": "sonnet",
+      "id": "claude-sonnet-5-5",
+      "nativeRoute": "claude-sonnet-5-5",
+      "expectedRoute": "claude-sonnet-5-5",
+      "exactRoute": true,
+      "supportsDisabledThinking": false,
+      "defaultEffort": "low",
+      "thinkingLevelMap": {
+        "off": null,
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "xhigh",
+        "max": "max"
+      }
+    },
+    {
+      "value": "haiku",
+      "id": "claude-haiku-5-5",
+      "nativeRoute": "claude-haiku-5-5",
+      "expectedRoute": "claude-haiku-5-5",
+      "exactRoute": true,
+      "supportsDisabledThinking": false,
+      "defaultEffort": "low",
+      "thinkingLevelMap": {
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "xhigh",
+        "max": "max",
+        "off": null
+      }
+    },
+    {
+      "value": "claude-fable-5-1",
+      "id": "claude-fable-5-1",
+      "nativeRoute": "claude-fable-5-1",
+      "expectedRoute": "claude-fable-5-1",
+      "exactRoute": true,
+      "supportsDisabledThinking": false,
+      "defaultEffort": "low",
+      "thinkingLevelMap": {
+        "off": null,
+        "xhigh": "xhigh",
+        "max": "max",
+        "low": "low",
+        "medium": "medium",
+        "high": "high"
+      }
+    },
+    {
+      "value": "claude-haiku-4-5-20251001",
+      "id": "claude-haiku-4-5-20251001",
+      "nativeRoute": "claude-haiku-4-5-20251001",
+      "expectedRoute": "claude-haiku-4-5-20251001",
+      "exactRoute": true,
+      "supportsDisabledThinking": true,
+      "defaultEffort": null,
+      "thinkingLevelMap": {
+        "minimal": null,
+        "low": null,
+        "medium": null,
+        "high": null,
+        "xhigh": null,
+        "max": null
+      }
+    },
+    {
+      "value": "claude-sonnet-5",
+      "id": "claude-sonnet-5",
+      "nativeRoute": "claude-sonnet-5",
+      "expectedRoute": "claude-sonnet-5",
+      "exactRoute": true,
+      "supportsDisabledThinking": true,
+      "defaultEffort": "low",
+      "thinkingLevelMap": {
+        "xhigh": "xhigh",
+        "max": "max",
+        "low": "low",
+        "medium": "medium",
+        "high": "high"
+      }
+    },
+    {
+      "value": "claude-opus-5",
+      "id": "claude-opus-5",
+      "nativeRoute": "claude-opus-5",
+      "expectedRoute": "claude-opus-5",
+      "exactRoute": true,
+      "supportsDisabledThinking": true,
+      "defaultEffort": "low",
+      "thinkingLevelMap": {
+        "xhigh": "xhigh",
+        "max": "max",
+        "low": "low",
+        "medium": "medium",
+        "high": "high"
+      }
+    },
+    {
+      "value": "claude-fable-5",
+      "id": "claude-fable-5",
+      "nativeRoute": "claude-fable-5",
+      "expectedRoute": "claude-fable-5",
+      "exactRoute": true,
+      "supportsDisabledThinking": false,
+      "defaultEffort": "low",
+      "thinkingLevelMap": {
+        "off": null,
+        "xhigh": "xhigh",
+        "max": "max",
+        "low": "low",
+        "medium": "medium",
+        "high": "high"
+      }
+    },
+    {
+      "value": "claude-opus-4-8",
+      "id": "claude-opus-4-8",
+      "nativeRoute": "claude-opus-4-8",
+      "expectedRoute": "claude-opus-4-8",
+      "exactRoute": true,
+      "supportsDisabledThinking": true,
+      "defaultEffort": "low",
+      "thinkingLevelMap": {
+        "xhigh": "xhigh",
+        "max": "max",
+        "low": "low",
+        "medium": "medium",
+        "high": "high"
+      }
+    },
+    {
+      "value": "claude-opus-4-7",
+      "id": "claude-opus-4-7",
+      "nativeRoute": "claude-opus-4-7",
+      "expectedRoute": "claude-opus-4-7",
+      "exactRoute": true,
+      "supportsDisabledThinking": true,
+      "defaultEffort": "low",
+      "thinkingLevelMap": {
+        "xhigh": "xhigh",
+        "max": "max",
+        "low": "low",
+        "medium": "medium",
+        "high": "high"
+      }
+    },
+    {
+      "value": "claude-opus-4-6",
+      "id": "claude-opus-4-6",
+      "nativeRoute": "claude-opus-4-6",
+      "expectedRoute": "claude-opus-4-6",
+      "exactRoute": true,
+      "supportsDisabledThinking": true,
+      "defaultEffort": "low",
+      "thinkingLevelMap": {
+        "max": "max",
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": null
+      }
+    },
+    {
+      "value": "claude-sonnet-4-6",
+      "id": "claude-sonnet-4-6",
+      "nativeRoute": "claude-sonnet-4-6",
+      "expectedRoute": "claude-sonnet-4-6",
+      "exactRoute": true,
+      "supportsDisabledThinking": true,
+      "defaultEffort": "low",
+      "thinkingLevelMap": {
+        "max": "max",
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": null
+      }
+    }
+  ]
+}

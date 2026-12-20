@@ -1,12 +1,12 @@
 {
-  "name": "@earendil-works/pi-claude-code",
-  "version": "0.1.0",
+  "name": "@timmyjl12/pi-claude-code",
+  "version": "0.1.11",
   "description": "Experimental pi provider for Claude Pro/Max subscriptions through Claude Code",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/earendil-works/pi-claude-code.git"
+    "url": "git+https://github.com/timmyjl12/pi-claude-code.git"
   },
   "publishConfig": {
     "access": "public"
@@ -29,7 +29,7 @@
     ]
   },
   "scripts": {
-    "test": "node --experimental-transform-types --test tests/*.test.ts",
+    "test": "node --disable-warning=DEP0205 --import jiti/register --test tests/*.test.ts",
     "check": "tsc --noEmit"
   },
   "peerDependencies": {
@@ -37,12 +37,17 @@
     "@earendil-works/pi-coding-agent": "*"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "^0.87.0",
-    "@earendil-works/pi-coding-agent": "^0.87.0",
-    "@types/node": "^22.19.0",
+    "@earendil-works/pi-ai": "^1.10.0",
+    "@earendil-works/pi-coding-agent": "^1.10.0",
+    "@types/node": "^22.20.7",
+    "jiti": "^2.7.0",
     "typescript": "^5.9.3"
   },
   "engines": {
     "node": ">=22.19.0"
+  },
+  "homepage": "https://github.com/timmyjl12/pi-claude-code#readme",
+  "bugs": {
+    "url": "https://github.com/timmyjl12/pi-claude-code/issues"
   }
 }

@@ -13,9 +13,18 @@ export interface RateLimitInfo {
   rateLimitType?: string;
   resetsAt?: number;
   isUsingOverage?: boolean;
+  /** Newer Agent SDK / Claude Code synonym for `isUsingOverage`. */
+  overageInUse?: boolean;
   overageStatus?: string;
   overageDisabledReason?: string;
+  limitScope?: string;
+  errorCode?: string;
   [key: string]: unknown;
+}
+
+/** True when Claude Code reports that the request drew from pay-as-you-go usage credits. */
+export function isUsingUsageCredits(info: RateLimitInfo | undefined): boolean {
+  return info?.isUsingOverage === true || info?.overageInUse === true;
 }
 
 // Anthropic rejects or reroutes requests it classifies as third-party app

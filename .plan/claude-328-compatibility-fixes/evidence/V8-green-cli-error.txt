@@ -1,0 +1,28 @@
+✔ stabilizes Claude Code's native replay reminders and cache breakpoint (1.875ms)
+✔ strips reminders when the first user message carries none (issue #27) (0.5319ms)
+✔ strips reminder tails from tool results whatever their separator or subset (0.2524ms)
+✔ strips reminder blocks from text-array tool results and keeps Claude Code's images (0.3152ms)
+✔ keeps user-authored reminder-like text and ordinary output unchanged (0.218ms)
+✔ moves a breakpoint on a dropped reminder to the canonical tail (0.1387ms)
+✔ refuses requests that do not line up with Pi's history (0.4209ms)
+✔ injects native system history at assistant boundaries (0.3313ms)
+✔ keeps one breakpoint in a pre-marked multi-block final message (issue #10) (0.3632ms)
+✔ rejects ANTHROPIC_AUTH_TOKEN for model discovery and requests (1.3254ms)
+✔ rejects ANTHROPIC_BASE_URL for model discovery and requests (0.6894ms)
+✔ rejects ANTHROPIC_FOUNDRY_API_KEY for model discovery and requests (0.5887ms)
+✔ rejects CLAUDE_CODE_USE_BEDROCK for model discovery and requests (0.5531ms)
+✔ rejects CLAUDE_CODE_USE_VERTEX for model discovery and requests (0.5497ms)
+✔ rejects CLAUDE_CODE_USE_FOUNDRY for model discovery and requests (0.5274ms)
+✔ runs a request through a stream-json Claude executable with an inherited API key (9586.3342ms)
+✔ reports a dropped upstream stream as a retryable error (1297.4011ms)
+✔ reports an incomplete tool call without claiming message_stop was missing (1180.4362ms)
+✔ reports an upstream connection lost before a response as a retryable error (2120.064ms)
+✔ reports upstream 5xx as retryable and keeps 4xx non-retryable (2359.6097ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 17214.371

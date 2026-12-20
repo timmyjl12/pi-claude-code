@@ -1,0 +1,249 @@
+[
+  {
+    "id": "@anthropic-ai/claude-agent-sdk@0.3.332",
+    "name": "@anthropic-ai/claude-agent-sdk",
+    "version": "0.3.332",
+    "size": 1536077,
+    "unpackedSize": 5208626,
+    "shasum": "52b4dfe48dc72108a7cc96923ec5dbe0d8cfa81d",
+    "integrity": "sha512-N0ejnrTLMNJYXkvhdmLEy8QSfjym2ljJCkUBCrLKesYNGgqooi8zHDHawNsi+An6zav/ImPnpi27sbRsRjfcOw==",
+    "filename": "anthropic-ai-claude-agent-sdk-0.3.332.tgz",
+    "files": [
+      {
+        "path": "LICENSE.md",
+        "size": 147,
+        "mode": 420
+      },
+      {
+        "path": "README.md",
+        "size": 4571,
+        "mode": 420
+      },
+      {
+        "path": "agentSdkTypes.d.ts",
+        "size": 25,
+        "mode": 420
+      },
+      {
+        "path": "bridge.d.ts",
+        "size": 19086,
+        "mode": 420
+      },
+      {
+        "path": "bridge.mjs",
+        "size": 980014,
+        "mode": 420
+      },
+      {
+        "path": "browser-sdk.d.ts",
+        "size": 10002,
+        "mode": 420
+      },
+      {
+        "path": "browser-sdk.js",
+        "size": 936757,
+        "mode": 420
+      },
+      {
+        "path": "core-2g5j09ba.mjs",
+        "size": 3211,
+        "mode": 420
+      },
+      {
+        "path": "core-59ydwk0g.mjs",
+        "size": 6879,
+        "mode": 420
+      },
+      {
+        "path": "core-70sfhqm6.mjs",
+        "size": 636,
+        "mode": 420
+      },
+      {
+        "path": "core-95gcz3n1.mjs",
+        "size": 470688,
+        "mode": 420
+      },
+      {
+        "path": "core-664d5mmy.mjs",
+        "size": 727,
+        "mode": 420
+      },
+      {
+        "path": "core-ew5sfvfe.mjs",
+        "size": 214160,
+        "mode": 420
+      },
+      {
+        "path": "core-gjhs7gf6.mjs",
+        "size": 4231,
+        "mode": 420
+      },
+      {
+        "path": "core-kvdt1szx.mjs",
+        "size": 8115,
+        "mode": 420
+      },
+      {
+        "path": "core-p654hjkr.mjs",
+        "size": 96983,
+        "mode": 420
+      },
+      {
+        "path": "core-q9bjbxkv.mjs",
+        "size": 17473,
+        "mode": 420
+      },
+      {
+        "path": "core-samdvsjh.mjs",
+        "size": 37425,
+        "mode": 420
+      },
+      {
+        "path": "core-x6bt758j.mjs",
+        "size": 643,
+        "mode": 420
+      },
+      {
+        "path": "core.d.ts",
+        "size": 536,
+        "mode": 420
+      },
+      {
+        "path": "core.mjs",
+        "size": 128526,
+        "mode": 420
+      },
+      {
+        "path": "extractFromBunfs.d.ts",
+        "size": 63,
+        "mode": 420
+      },
+      {
+        "path": "extractFromBunfs.js",
+        "size": 10648,
+        "mode": 420
+      },
+      {
+        "path": "manifest.json",
+        "size": 2101,
+        "mode": 420
+      },
+      {
+        "path": "manifest.zst.json",
+        "size": 2415,
+        "mode": 420
+      },
+      {
+        "path": "package.json",
+        "size": 2797,
+        "mode": 420
+      },
+      {
+        "path": "sdk-tools.d.ts",
+        "size": 181112,
+        "mode": 420
+      },
+      {
+        "path": "sdk.d.ts",
+        "size": 626462,
+        "mode": 420
+      },
+      {
+        "path": "sdk.mjs",
+        "size": 1442193,
+        "mode": 420
+      }
+    ],
+    "entryCount": 29,
+    "bundled": []
+  }
+]
+[
+  {
+    "id": "@anthropic-ai/claude-code@2.1.332",
+    "name": "@anthropic-ai/claude-code",
+    "version": "2.1.332",
+    "size": 32525,
+    "unpackedSize": 210315,
+    "shasum": "9d0558c9bd8d8db49dcd73592f339cfc76ba30fd",
+    "integrity": "sha512-tvSh6bLvEbd97APD31AnojOrRC3AmcRj5R8sF8QIQitu3x2ucOb1kKmTkGDw41kjva+CGJfpkt+wYouk6yv56Q==",
+    "filename": "anthropic-ai-claude-code-2.1.332.tgz",
+    "files": [
+      {
+        "path": "LICENSE.md",
+        "size": 147,
+        "mode": 420
+      },
+      {
+        "path": "README.md",
+        "size": 2037,
+        "mode": 420
+      },
+      {
+        "path": "bin/claude.exe",
+        "size": 500,
+        "mode": 420
+      },
+      {
+        "path": "cli-wrapper.cjs",
+        "size": 10656,
+        "mode": 420
+      },
+      {
+        "path": "install.cjs",
+        "size": 14387,
+        "mode": 420
+      },
+      {
+        "path": "package.json",
+        "size": 1476,
+        "mode": 420
+      },
+      {
+        "path": "sdk-tools.d.ts",
+        "size": 181112,
+        "mode": 420
+      }
+    ],
+    "entryCount": 7,
+    "bundled": []
+  }
+]
+
+[
+  {
+    "id": "@anthropic-ai/claude-code-win32-x64@2.1.332",
+    "name": "@anthropic-ai/claude-code-win32-x64",
+    "version": "2.1.332",
+    "size": 186724863,
+    "unpackedSize": 403083994,
+    "shasum": "756a8edb03226e3524f836f9ca7c8655d78f2ef6",
+    "integrity": "sha512-BqPm3Fqw8LqRooC8QZUVAfaepl+jNb7JV1yp1atCyoU6kpm1CZ7z/6+IUHsrD8ljq/K2yb13obMw0mo3BA5dzw==",
+    "filename": "anthropic-ai-claude-code-win32-x64-2.1.332.tgz",
+    "files": [
+      {
+        "path": "LICENSE.md",
+        "size": 148,
+        "mode": 420
+      },
+      {
+        "path": "README.md",
+        "size": 150,
+        "mode": 420
+      },
+      {
+        "path": "claude.exe",
+        "size": 403083424,
+        "mode": 493
+      },
+      {
+        "path": "package.json",
+        "size": 272,
+        "mode": 420
+      }
+    ],
+    "entryCount": 4,
+    "bundled": []
+  }
+]

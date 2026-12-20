@@ -1,0 +1,19 @@
+{
+  "required_plan_files": true,
+  "t1_through_t10_done": true,
+  "t7_in_progress": true,
+  "scope_ticked": true,
+  "tests_81_pass": true,
+  "typescript_pass": true,
+  "live_cutover_pass": true,
+  "auth_available": true,
+  "ship_review_present": true,
+  "expected_source_changes_only": true,
+  "only_plan_untracked": true,
+  "omp_removed": true,
+  "reviewer_reports_moved": true,
+  "no_suppression_added": true,
+  "readme_links_resolve": true,
+  "live_gap_documented": true,
+  "passed": true
+}

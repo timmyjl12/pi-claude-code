@@ -1,0 +1,22 @@
+✔ hands Pi a tool call for a tool it never declared (1426.3574ms)
+✔ a cache-warming replay leaves the session's retained Claude process alone (2390.1792ms)
+▶ closes cut text and thinking blocks exactly once at message_stop
+  ✔ text (1316.4495ms)
+  ✔ thinking (1430.7074ms)
+✔ closes cut text and thinking blocks exactly once at message_stop (2748.557ms)
+✔ does not duplicate a text block closed before message_stop (1292.0626ms)
+✔ rejects a zero-delta tool block left open at message_stop (1357.4784ms)
+✔ relays one upstream Messages request and captures its SSE response (74.4179ms)
+✔ rejects declared and chunked bodies above 16 MiB without contacting upstream (244.643ms)
+✔ releases request-body ownership at turn finish without duplicate unchanged buffers (47.6407ms)
+✔ surfaces an error event from an otherwise successful SSE stream (7.6153ms)
+✔ does not complete a zero-delta tool block at message_stop (0.4106ms)
+✔ describes relay failures with their error code and nested errors (0.1933ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9968.8302

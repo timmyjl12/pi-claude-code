@@ -1,0 +1,7 @@
+{
+  "available": true,
+  "loggedIn": true,
+  "subscription": true,
+  "plan": "max",
+  "authMethod": "claude.ai"
+}

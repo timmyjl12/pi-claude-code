@@ -1,0 +1,91 @@
+[
+  {
+    "id": "@timmyjl12/pi-claude-code@0.1.2",
+    "name": "@timmyjl12/pi-claude-code",
+    "version": "0.1.2",
+    "size": 43335,
+    "unpackedSize": 160096,
+    "shasum": "8a7c28296d938aad62c5f3cc3d8e2374be98c62f",
+    "integrity": "sha512-BBgEF1tA5HUZM7Uelm50KiGFg7k/SxgSI6mZ/vghIBQZeWdbCVFBOkDMSH7Rsjei0y2Ynrt9KFM2JCT4h8O4Qw==",
+    "filename": "timmyjl12-pi-claude-code-0.1.2.tgz",
+    "files": [
+      {
+        "path": "ARCHITECTURE.md",
+        "size": 5058,
+        "mode": 420
+      },
+      {
+        "path": "LICENSE",
+        "size": 1092,
+        "mode": 420
+      },
+      {
+        "path": "README.md",
+        "size": 6242,
+        "mode": 420
+      },
+      {
+        "path": "package.json",
+        "size": 1281,
+        "mode": 420
+      },
+      {
+        "path": "src/billing.ts",
+        "size": 2226,
+        "mode": 420
+      },
+      {
+        "path": "src/claude-cli.ts",
+        "size": 68166,
+        "mode": 420
+      },
+      {
+        "path": "src/env.ts",
+        "size": 293,
+        "mode": 420
+      },
+      {
+        "path": "src/index.ts",
+        "size": 981,
+        "mode": 420
+      },
+      {
+        "path": "src/inert-mcp.mjs",
+        "size": 1118,
+        "mode": 420
+      },
+      {
+        "path": "src/model-catalog.ts",
+        "size": 14277,
+        "mode": 420
+      },
+      {
+        "path": "src/native-types.ts",
+        "size": 2603,
+        "mode": 420
+      },
+      {
+        "path": "src/provider.ts",
+        "size": 4968,
+        "mode": 420
+      },
+      {
+        "path": "src/stream.ts",
+        "size": 18608,
+        "mode": 420
+      },
+      {
+        "path": "src/transcript.ts",
+        "size": 16074,
+        "mode": 420
+      },
+      {
+        "path": "src/turn-relay.ts",
+        "size": 17109,
+        "mode": 420
+      }
+    ],
+    "entryCount": 15,
+    "bundled": []
+  }
+]

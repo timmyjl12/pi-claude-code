@@ -1,0 +1,26 @@
+{
+  "normalized": [
+    ".plan/claude-328-compatibility-fixes/evidence/V1-baseline-npm-check.txt",
+    ".plan/claude-328-compatibility-fixes/evidence/V10-red-variant-ids.txt",
+    ".plan/claude-328-compatibility-fixes/evidence/V2-red-targeted.txt",
+    ".plan/claude-328-compatibility-fixes/evidence/V5-final-all-npm-check.txt",
+    ".plan/claude-328-compatibility-fixes/evidence/V5-full-npm-check.txt",
+    ".plan/claude-328-compatibility-fixes/evidence/V5-release-npm-check.txt",
+    ".plan/claude-328-compatibility-fixes/evidence/V5-ship-npm-check.txt",
+    ".plan/claude-328-compatibility-fixes/evidence/V5-source.diff",
+    ".plan/claude-328-compatibility-fixes/evidence/V5-tests.diff",
+    ".plan/claude-328-compatibility-fixes/evidence/V6-installed-cli-package.txt",
+    ".plan/claude-328-compatibility-fixes/evidence/V7-final-npm-check.txt",
+    ".plan/claude-328-compatibility-fixes/evidence/V7-final.diff",
+    ".plan/claude-328-compatibility-fixes/evidence/V8-green-review-findings.txt",
+    ".plan/claude-328-compatibility-fixes/evidence/V8-red-review-findings.txt",
+    ".plan/claude-328-compatibility-fixes/evidence/V9-red-state-policy.txt",
+    ".plan/claude-328-compatibility-fixes/evidence/reviewer-reports/second-opinion-2026-11-19-105008.md",
+    ".plan/claude-sdk-upstream-audit/AUDIT.md",
+    ".plan/claude-sdk-upstream-audit/evidence/V4-installed-cli-package.txt",
+    ".plan/claude-sdk-upstream-audit/evidence/V4-npm-check.txt",
+    ".plan/claude-sdk-upstream-audit/evidence/V6-npm-check.txt",
+    ".plan/release-0-1-2/evidence/V3-npm-check.txt"
+  ],
+  "count": 21
+}

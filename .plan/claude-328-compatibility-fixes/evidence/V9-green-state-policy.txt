@@ -1,0 +1,26 @@
+✔ fallback catalog matches Claude Code's selectable model families (1.6498ms)
+✔ maps discovered aliases to stable canonical Pi model ids (0.7505ms)
+✔ a point release missing from Pi's catalog inherits its predecessor's limits (0.4289ms)
+✔ explicit model routes do not depend on discovery order (0.1535ms)
+✔ live thinking capabilities constrain Pi's selectable levels (0.2917ms)
+✔ alias-only discovery and retargeting keep exact model IDs stable (0.1838ms)
+✔ effort cannot expose levels without adaptive thinking (0.1156ms)
+✔ selector and request use the same normalized effort allowlist (0.1382ms)
+✔ default and context-variant routes stay stable in either discovery order (0.1723ms)
+✔ Claude Code's supportsThinkingOff overrides the catalog's guess (0.2067ms)
+✔ relays one upstream Messages request and captures its SSE response (80.2634ms)
+✔ rejects declared and chunked bodies above 16 MiB without contacting upstream (151.163ms)
+✔ releases request-body ownership at turn finish without duplicate unchanged buffers (25.898ms)
+✔ surfaces an error event from an otherwise successful SSE stream (6.9687ms)
+✔ does not complete a zero-delta tool block at message_stop (0.3841ms)
+✔ captures a normally closed tool call (0.206ms)
+✔ a late tool stop cannot complete a cut tool call (0.1519ms)
+✔ describes relay failures with their error code and nested errors (0.1208ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 621.9208

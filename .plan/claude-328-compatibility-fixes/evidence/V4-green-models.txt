@@ -1,0 +1,20 @@
+✔ fallback catalog matches Claude Code's selectable model families (1.3304ms)
+✔ maps discovered aliases to stable canonical Pi model ids (0.7372ms)
+✔ a point release missing from Pi's catalog inherits its predecessor's limits (0.3874ms)
+✔ explicit model routes do not depend on discovery order (0.1254ms)
+✔ live thinking capabilities constrain Pi's selectable levels (0.2103ms)
+✔ Claude Code's supportsThinkingOff overrides the catalog's guess (0.1311ms)
+✔ prepares replay frames and groups tool results (1.5874ms)
+✔ replays native signed blocks only while the visible projection is unchanged (1.1727ms)
+✔ builds cache-stable native tool declarations and chronological system changes (1.0549ms)
+✔ normalizes tool schemas and builds native generation fields (0.9657ms)
+✔ keeps native replay only for the same model without changing the source history (0.4184ms)
+✔ normalizes foreign tool call ids and drops foreign reasoning before replay (0.3863ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 763.9441

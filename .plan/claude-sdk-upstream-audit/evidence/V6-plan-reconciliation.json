@@ -1,0 +1,13 @@
+{
+  "required_files_present": true,
+  "t1_through_t5_done": true,
+  "t6_in_progress": true,
+  "readme_links_resolve": true,
+  "scope_ticked": true,
+  "behavior_unchanged": true,
+  "risk_rollback_present": true,
+  "post_launch_watch_present": true,
+  "success_metrics_present": true,
+  "final_evidence_present": true,
+  "passed": true
+}

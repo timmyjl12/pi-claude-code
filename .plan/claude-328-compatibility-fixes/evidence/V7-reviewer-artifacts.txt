@@ -1,0 +1,4 @@
+D:\dev_docs\ai\pi\extensions\pi-claude-code\.omp\.findings\second-opinion-2026-11-19-102825.md -> D:\dev_docs\ai\pi\extensions\pi-claude-code\.plan\claude-328-compatibility-fixes\evidence\reviewer-reports\second-opinion-2026-11-19-102825.md
+D:\dev_docs\ai\pi\extensions\pi-claude-code\.omp\.findings\second-opinion-2026-11-19-104017.md -> D:\dev_docs\ai\pi\extensions\pi-claude-code\.plan\claude-328-compatibility-fixes\evidence\reviewer-reports\second-opinion-2026-11-19-104017.md
+D:\dev_docs\ai\pi\extensions\pi-claude-code\.omp\.findings\second-opinion-2026-11-19-104601.md -> D:\dev_docs\ai\pi\extensions\pi-claude-code\.plan\claude-328-compatibility-fixes\evidence\reviewer-reports\second-opinion-2026-11-19-104601.md
+D:\dev_docs\ai\pi\extensions\pi-claude-code\.omp\.findings\second-opinion-2026-11-19-105008.md -> D:\dev_docs\ai\pi\extensions\pi-claude-code\.plan\claude-328-compatibility-fixes\evidence\reviewer-reports\second-opinion-2026-11-19-105008.md

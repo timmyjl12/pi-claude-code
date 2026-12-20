@@ -1,0 +1,11 @@
+{
+  "version": "2.1.328",
+  "dist.tarball": "https://registry.npmjs.org/@anthropic-ai/claude-code/-/claude-code-2.1.328.tgz",
+  "dist.integrity": "sha512-QJTDDUhzx2Wtnoone+TULvhtxqX9KhUpgt4S96Y2eyohtZK41LWXwe7fWXcR1JnT0Ujs3AfpPTk5BZgwCyZ8pw==",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "claude": "bin/claude.exe"
+  }
+}

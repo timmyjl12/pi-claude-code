@@ -1,0 +1,72 @@
+[
+  {
+    "term": "SDKPartialAssistantMessage",
+    "v0328": 5,
+    "v0332": 5
+  },
+  {
+    "term": "SDKAssistantMessage",
+    "v0328": 12,
+    "v0332": 12
+  },
+  {
+    "term": "SDKResultMessage",
+    "v0328": 3,
+    "v0332": 3
+  },
+  {
+    "term": "SDKResultSuccess",
+    "v0328": 3,
+    "v0332": 3
+  },
+  {
+    "term": "SDKResultError",
+    "v0328": 3,
+    "v0332": 3
+  },
+  {
+    "term": "SDKRateLimitEvent",
+    "v0328": 3,
+    "v0332": 3
+  },
+  {
+    "term": "SDKRateLimitInfo",
+    "v0328": 3,
+    "v0332": 3
+  },
+  {
+    "term": "ModelInfo",
+    "v0328": 4,
+    "v0332": 4
+  },
+  {
+    "term": "EffortLevel",
+    "v0328": 20,
+    "v0332": 20
+  },
+  {
+    "term": "ThinkingConfig",
+    "v0328": 3,
+    "v0332": 3
+  },
+  {
+    "term": "stop_reason",
+    "v0328": 9,
+    "v0332": 9
+  },
+  {
+    "term": "message_stop",
+    "v0328": 1,
+    "v0332": 1
+  },
+  {
+    "term": "content_block_stop",
+    "v0328": 1,
+    "v0332": 1
+  },
+  {
+    "term": "stream_event",
+    "v0328": 4,
+    "v0332": 4
+  }
+]

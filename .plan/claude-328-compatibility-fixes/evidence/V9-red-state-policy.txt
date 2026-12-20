@@ -1,0 +1,100 @@
+✔ fallback catalog matches Claude Code's selectable model families (1.7488ms)
+✔ maps discovered aliases to stable canonical Pi model ids (0.6876ms)
+✔ a point release missing from Pi's catalog inherits its predecessor's limits (0.3451ms)
+✔ explicit model routes do not depend on discovery order (0.1308ms)
+✔ live thinking capabilities constrain Pi's selectable levels (0.1859ms)
+✔ alias-only discovery and retargeting keep exact model IDs stable (0.1825ms)
+✔ effort cannot expose levels without adaptive thinking (0.1288ms)
+✖ selector and request use the same normalized effort allowlist (1.4278ms)
+✖ default and context-variant routes stay stable in either discovery order (0.3178ms)
+✔ Claude Code's supportsThinkingOff overrides the catalog's guess (0.1832ms)
+✔ relays one upstream Messages request and captures its SSE response (52.6449ms)
+✔ rejects declared and chunked bodies above 16 MiB without contacting upstream (96.2386ms)
+✔ releases request-body ownership at turn finish without duplicate unchanged buffers (49.6067ms)
+✔ surfaces an error event from an otherwise successful SSE stream (5.7271ms)
+✔ does not complete a zero-delta tool block at message_stop (0.3103ms)
+✔ captures a normally closed tool call (0.2198ms)
+✖ a late tool stop cannot complete a cut tool call (0.7644ms)
+✔ describes relay failures with their error code and nested errors (0.113ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 15
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 482.4012
+
+✖ failing tests:
+
+test at tests\model-catalog.test.ts:191:23
+✖ selector and request use the same normalized effort allowlist (1.4278ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+
+    [
+  +   'minimal',
+      'high',
+      'max'
+    ]
+
+      at TestContext.<anonymous> (file:///D:/dev_docs/ai/pi/extensions/pi-claude-code/tests/model-catalog.test.ts:202:19)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'minimal', 'high', 'max' ],
+    expected: [ 'high', 'max' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests\model-catalog.test.ts:216:23
+✖ default and context-variant routes stay stable in either discovery order (0.3178ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + 'claude-context-1[1m]'
+  - 'claude-context-1'
+                     ^
+
+      at TestContext.<anonymous> (file:///D:/dev_docs/ai/pi/extensions/pi-claude-code/tests/model-catalog.test.ts:230:19)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'claude-context-1[1m]',
+    expected: 'claude-context-1',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\turn-relay.test.ts:245:23
+✖ a late tool stop cannot complete a cut tool call (0.7644ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  true !== false
+
+      at TestContext.<anonymous> (file:///D:/dev_docs/ai/pi/extensions/pi-claude-code/tests/turn-relay.test.ts:258:19)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

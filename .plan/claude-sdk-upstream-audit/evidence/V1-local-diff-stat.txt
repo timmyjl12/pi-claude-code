@@ -1,0 +1,21 @@
+ README.md                        |   7 +
+ package-lock.json                | 121 +++++-----
+ package.json                     |  17 +-
+ src/claude-cli.ts                | 470 ++++++++++++++++++++++++++++++++-------
+ src/model-catalog.ts             |  73 +++++-
+ src/provider.ts                  |  14 +-
+ src/stream.ts                    |   6 +-
+ src/transcript.ts                |   7 +-
+ src/turn-relay.ts                |  80 ++++++-
+ tests/claude-cli.test.ts         |   9 +-
+ tests/extension-loading.test.ts  |   4 +-
+ tests/fake-command.ts            |  13 ++
+ tests/model-catalog.test.ts      |  63 ++++++
+ tests/model-discovery.test.ts    |   2 +
+ tests/probe-cache.test.ts        | 118 ++++++++++
+ tests/process-lifecycle.test.ts  | 165 ++++++++++++++
+ tests/resource-lifecycle.test.ts | 126 +++++++++++
+ tests/stream.test.ts             |  83 ++++++-
+ tests/transcript.test.ts         |  13 +-
+ tests/turn-relay.test.ts         |  89 ++++++++
+ 20 files changed, 1306 insertions(+), 174 deletions(-)

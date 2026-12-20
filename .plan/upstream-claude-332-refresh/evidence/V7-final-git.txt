@@ -1,0 +1,15 @@
+=== integration commit ===
+c16bea50ea6c4313b436f4ebbbf76e7825ff04a8
+c16bea5 (HEAD -> local-patches, origin/local-patches) chore: refresh Pi 1.6.1 and Claude Code 2.1.332 compatibility
+=== remote alignment ===
+c16bea50ea6c4313b436f4ebbbf76e7825ff04a8
+c16bea50ea6c4313b436f4ebbbf76e7825ff04a8
+
+=== status ===
+## local-patches...origin/local-patches
+=== baseline tag ===
+tag v0.1.1 Tagger: Tim L <timmyjl12@gmail.com> Date:   Thu Nov 12 21:24:08 2026 -0500  Release 0.1.1  commit f7f46d1d28b2d1bc93556985098a632ceadafe71 (tag: v0.1.1) Author: Tim L <timmyjl12@gmail.com> Date:   Thu Nov 12 21:24:08 2026 -0500      Release 0.1.1  tag v0.1.2 Tagger: Tim L <timmyjl12@gmail.com> Date:   Wed Nov 25 13:07:15 2026 -0500  Baseline: validated pi-claude-code 0.1.2 with Claude Code 2.1.328 compatibility  commit 609ec735ce1a4107da2a4e26c05852d933642597 (tag: v0.1.2) Author: Tim L <timmyjl12@gmail.com> Date:   Thu Nov 19 11:14:10 2026 -0500      docs: record 0.1.2 release validation  tag v0.1.2 Tagger: Tim L <timmyjl12@gmail.com> Date:   Wed Nov 25 13:07:15 2026 -0500  Baseline: validated pi-claude-code 0.1.2 with Claude Code 2.1.328 compatibility
+=== upstream ancestry ===
+upstream/main: d5b5e04c314d3452d357174d16d10dda34daa2d2
+merge-base: d5b5e04c314d3452d357174d16d10dda34daa2d2
+upstream-only commits: 0
