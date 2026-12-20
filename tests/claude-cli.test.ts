@@ -9,7 +9,9 @@ import { isRetryableAssistantError, type AssistantMessage, type Message } from "
 import {
   cachedClaudeProcessCount,
   closeClaudeProcesses,
+  commandCandidates,
   discoverClaudeModels,
+  FrameHistoryDigest,
   getClaudeStatus,
   killProcessTree,
   rewriteInitialRequest,
@@ -979,4 +981,298 @@ test("killProcessTree awaits teardown of a spawned child process", async () => {
   await killProcessTree(child);
   await exited;
   assert.ok(child.exitCode !== null || child.signalCode !== null);
+});
+
+test("rewriteInitialRequest accepts a string first user message (issue #31)", () => {
+  const frames: NativeFrame[] = [
+    { type: "user", message: { role: "user", content: [text("/tmp/photo.png what is this?")] } },
+  ];
+  const rewritten = rewrite([{ role: "user", content: "/tmp/photo.png what is this?" }], frames);
+  assert.deepEqual(rewritten[0]?.content, [text("/tmp/photo.png what is this?")]);
+});
+
+test("rewriteInitialRequest keeps Pi's own image scale note without losing trailing text (issue #71)", () => {
+  const img = { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "AAAA" } };
+  const scaleNote = text("[Image: original 2400x1784, displayed at 2000x1487. Multiply coordinates by 1.20 to map to original image.]");
+  const canonicalToolContent = [text("before"), img, scaleNote, text("after")];
+  const frames: NativeFrame[] = [
+    {
+      type: "user",
+      message: {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "t1", content: canonicalToolContent, is_error: false }],
+      },
+    },
+  ];
+  const rewritten = rewrite(
+    [
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            content: [text("before"), img, scaleNote, text("after"), text(memory)],
+            is_error: false,
+          },
+        ],
+      },
+    ],
+    frames,
+  );
+  assert.deepEqual(((rewritten[0]?.content as Block[])[0] as { content: unknown }).content, canonicalToolContent);
+});
+
+test("rewriteInitialRequest skips empty canonical text and handles media-limit image eviction", () => {
+  const img1 = { type: "image", source: { type: "base64", media_type: "image/png", data: "OLD" } };
+  const img2 = { type: "image", source: { type: "base64", media_type: "image/png", data: "NEW" } };
+  const removedNote = text("[media removed: request limit. You have already seen this.]");
+  const frames: NativeFrame[] = [
+    {
+      type: "user",
+      message: {
+        role: "user",
+        content: [
+          text(""),
+          img1,
+          img2,
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            content: [text("shot"), img1, img2],
+            is_error: false,
+          },
+        ],
+      },
+    },
+  ];
+  const rewritten = rewrite(
+    [
+      {
+        role: "user",
+        content: [
+          img2,
+          text(memory),
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            content: [text("shot"), removedNote, img2],
+            is_error: false,
+          },
+        ],
+      },
+    ],
+    frames,
+  );
+  const content = rewritten[0]?.content as Block[];
+  assert.deepEqual(content[0], img2);
+  assert.deepEqual((content[1] as { content: unknown }).content, [text("shot"), removedNote, img2]);
+
+  // Evicted leading image before surviving text must not consume a later image's eviction note.
+  const interleaved = rewrite(
+    [{ role: "user", content: [text("middle"), removedNote] }],
+    [{ type: "user", message: { role: "user", content: [img1, text("middle"), img2] } }],
+  );
+  assert.deepEqual(interleaved[0]?.content, [text("middle"), removedNote]);
+});
+
+test("rewriteInitialRequest strips output_config on fallback replay and stabilizes repeated/midnight date reminders", () => {
+  const marker = { type: "ephemeral", ttl: "1h" };
+  const initialSystems = [
+    {
+      role: "system",
+      content: [text("Environment\nToday's date is 2026-12-19.")],
+      output_config: { effort: "medium" },
+    },
+  ];
+  const messages: WireMessage[] = [
+    { role: "user", content: [text("u1")] },
+    { role: "system", content: [text("Environment\nToday's date is 2026-12-19.")] },
+    { role: "assistant", content: [text("a1")] },
+    { role: "system", content: [text("Today's date is 2026-12-19.")] },
+    { role: "user", content: [text("u2")] },
+    { role: "system", content: [text("Today's date is 2026-12-20.")] },
+    { role: "assistant", content: [text("a2")] },
+    { role: "user", content: [text("u3")] },
+  ];
+  const frames = framesFor(messages);
+  const body = Buffer.from(JSON.stringify({ system: [{ type: "text", text: "sys", cache_control: marker }], messages }));
+
+  // Fallback replay (no nativeSystemInjections): strips output_config, drops repeated date, moves new date to end uncached.
+  const fallback = JSON.parse(rewriteInitialRequest(body, frames, initialSystems).toString("utf8")) as {
+    messages: Array<WireMessage & { output_config?: unknown }>;
+  };
+  assert.equal(fallback.messages[1]?.output_config, undefined);
+  assert.equal(fallback.messages.filter((m) => m.role === "system").length, 2);
+  assert.deepEqual(fallback.messages.at(-1), { role: "system", content: "Today's date is 2026-12-20." });
+  // Final breakpoint sits on u3 (before the trailing date reminder), not on the date reminder.
+  assert.deepEqual(((fallback.messages.at(-2)?.content as Block[]).at(-1) as Block).cache_control, marker);
+
+  // Native replay keeps output_config and places trailing Pi injection before the trailing midnight date reminder.
+  const native = JSON.parse(
+    rewriteInitialRequest(body, frames, initialSystems, [
+      { beforeAssistant: null, content: [{ type: "text", text: "pi update" }] },
+    ]).toString("utf8"),
+  ) as { messages: Array<WireMessage & { output_config?: unknown }> };
+  assert.deepEqual(native.messages[1]?.output_config, { effort: "medium" });
+  assert.deepEqual(native.messages.at(-1), { role: "system", content: "Today's date is 2026-12-20." });
+  assert.equal(native.messages.at(-2)?.role, "system");
+  assert.deepEqual(((native.messages.at(-2)?.content as Block[]).at(-1) as Block).cache_control, marker);
+
+  // A Pi-authored system injection that happens to look like a date reminder stays distinct from CLI reminders and keeps its breakpoint.
+  const noCliDateBody = Buffer.from(
+    JSON.stringify({
+      system: [{ type: "text", text: "sys", cache_control: marker }],
+      messages: [
+        { role: "user", content: [text("u1")] },
+        { role: "system", content: [text("Environment")] },
+        { role: "assistant", content: [text("a1")] },
+        { role: "user", content: [text("u2")] },
+      ],
+    }),
+  );
+  const piDateFrames = framesFor([
+    { role: "user", content: [text("u1")] },
+    { role: "assistant", content: [text("a1")] },
+    { role: "user", content: [text("u2")] },
+  ]);
+  const piDateRewritten = JSON.parse(
+    rewriteInitialRequest(noCliDateBody, piDateFrames, undefined, [
+      { beforeAssistant: null, content: [{ type: "text", text: "Today's date is 2026-12-20." }] },
+    ]).toString("utf8"),
+  ) as { messages: WireMessage[] };
+  assert.equal(piDateRewritten.messages.at(-1)?.role, "system");
+  assert.deepEqual(((piDateRewritten.messages.at(-1)?.content as Block[]).at(-1) as Block).cache_control, marker);
+});
+
+test("FrameHistoryDigest ignores replay-only assistant model tag for warm continuation", () => {
+  const digest = new FrameHistoryDigest();
+  const withModel: NativeFrame[] = [
+    { type: "user", message: { role: "user", content: [text("one")] }, shouldQuery: false },
+    { type: "assistant", message: { role: "assistant", content: [text("reply")], model: "claude-opus-5-5" } },
+  ];
+  const withoutModel: NativeFrame[] = [
+    { type: "user", message: { role: "user", content: [text("one")] }, shouldQuery: false },
+    { type: "assistant", message: { role: "assistant", content: [text("reply")] } },
+  ];
+  assert.equal(digest.hash(withModel), digest.hash(withoutModel));
+});
+
+test("reports HTTP 200 SSE api_error/overloaded_error as retryable and includes rate-limit retry after hint", async () => {
+  const sseServerError = await failingUpstreamTurn(async (request, response) => {
+    for await (const _chunk of request);
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    const usage = { input_tokens: 2, output_tokens: 0 };
+    response.end(
+      [
+        { type: "message_start", message: { id: "m_err", role: "assistant", content: [], usage } },
+        { type: "error", error: { type: "api_error", message: "Unable to complete right now" } },
+      ]
+        .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+        .join(""),
+    );
+  });
+  assert.match(sseServerError.message, /upstream server error \(status 200.*api_error/);
+  assert.equal(sseServerError.retryable, true);
+
+  // Rate-limit rejection with future resetsAt appends retry after <seconds>s.
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pi-claude-code-rl-")));
+  const script = join(root, "fake-claude.mjs");
+  const upstream = http.createServer(async (request, response) => {
+    for await (const _chunk of request);
+    response
+      .writeHead(429, { "content-type": "application/json" })
+      .end(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "Plan limit exceeded" } }));
+  });
+  await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", () => resolve()));
+  const { port } = upstream.address() as { port: number };
+  const futureReset = Math.floor(Date.now() / 1000) + 120;
+  await writeFile(
+    script,
+    `#!/usr/bin/env node
+import readline from "node:readline";
+if (process.argv.includes("auth") && process.argv.includes("status")) {
+  console.log(JSON.stringify({loggedIn: true, authMethod: "claude.ai", subscriptionType: "max"}));
+  process.exit(0);
+}
+for await (const line of readline.createInterface({input: process.stdin, crlfDelay: Infinity})) {
+  const frame = JSON.parse(line);
+  if (frame.type !== "user") continue;
+  const r = await fetch(process.env.ANTHROPIC_BASE_URL + "/v1/messages", {
+    method: "POST",
+    headers: {"content-type": "application/json"},
+    body: JSON.stringify({model: "sonnet", messages: [frame.message]}),
+  });
+  await r.text();
+  console.log(JSON.stringify({type: "rate_limit_event", rate_limit_info: {status: "rejected", rateLimitType: "five_hour", resetsAt: ${futureReset}}}));
+  console.log(JSON.stringify({type: "result", subtype: "error_during_execution", is_error: true}));
+}
+`,
+    "utf8",
+  );
+  const executable = await launchable(script);
+  try {
+    await assert.rejects(
+      runClaudeRequest({
+        model: "sonnet",
+        cwd: root,
+        frames: [{ type: "user", message: { role: "user", content: [text("hi")] } }],
+        systemPrompt: "system",
+        manifest: [],
+        extraBody: { tools: [] },
+        upstreamUrl: `http://127.0.0.1:${port}`,
+        env: { PI_CLAUDE_CODE_COMMAND: executable },
+        timeoutMs: 5_000,
+      }),
+      /status 429.*retry after \d+s/u,
+    );
+  } finally {
+    await closeClaudeProcesses();
+    await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+test("commandCandidates deduplicates repeated PATH/PATHEXT entries and getClaudeStatus validates boolean loggedIn and timeouts", async () => {
+  const sep = process.platform === "win32" ? ";" : ":";
+  const dirA = process.platform === "win32" ? "C:\\Tools\\Bin" : "/tools/bin";
+  const dirDup = process.platform === "win32" ? "c:\\tools\\bin" : "/tools/bin";
+  const candidates = commandCandidates("claude", {
+    PATH: [dirA, dirDup, "relative-bin"].join(sep),
+    PATHEXT: ".CMD;.cmd;.EXE",
+  });
+  assert.ok(candidates.every((candidate) => candidate.startsWith("/") || /^[A-Za-z]:\\/u.test(candidate)));
+  if (process.platform === "win32") {
+    assert.equal(candidates.length, 4);
+  } else {
+    assert.equal(candidates.length, 2);
+  }
+
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pi-claude-code-status-")));
+  const badPayloadScript = join(root, "bad-status.mjs");
+  await writeFile(
+    badPayloadScript,
+    `#!/usr/bin/env node\nconsole.log(JSON.stringify({ loggedIn: "yes", secretEmail: "private@example.com" }));\n`,
+    "utf8",
+  );
+  const badCmd = await launchable(badPayloadScript);
+
+  const slowScript = join(root, "slow-status.mjs");
+  await writeFile(slowScript, `#!/usr/bin/env node\nsetInterval(() => {}, 1000);\n`, "utf8");
+  const slowCmd = await launchable(slowScript);
+
+  try {
+    const bad = await getClaudeStatus({ PI_CLAUDE_CODE_COMMAND: badCmd });
+    assert.equal(bad.loggedIn, false);
+    assert.equal(bad.diagnostic, true);
+    assert.match(bad.detail ?? "", /missing boolean loggedIn/u);
+    assert.doesNotMatch(bad.detail ?? "", /private@example\.com/u);
+
+    const timedOut = await getClaudeStatus({ PI_CLAUDE_CODE_COMMAND: slowCmd }, undefined, 150);
+    assert.equal(timedOut.loggedIn, false);
+    assert.equal(timedOut.diagnostic, true);
+    assert.match(timedOut.detail ?? "", /timed out after 150ms/u);
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
 });

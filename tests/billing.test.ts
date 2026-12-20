@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
+import * as http from "node:http";
 import { chmod, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { isRetryableAssistantError, type AssistantMessage } from "@earendil-works/pi-ai";
-import { ALLOW_USAGE_CREDITS_ENV, describeUsageCreditsRejection, usageCreditsAllowed } from "../src/billing.ts";
+import {
+  ALLOW_USAGE_CREDITS_ENV,
+  describeUsageCreditsRejection,
+  isUsingUsageCredits,
+  usageCreditsAllowed,
+} from "../src/billing.ts";
 import { closeClaudeProcesses, runClaudeRequest } from "../src/claude-cli.ts";
 import { normalizeError } from "../src/stream.ts";
 
@@ -49,6 +55,10 @@ test("usage credits are opt-in", () => {
   assert.equal(usageCreditsAllowed({ [ALLOW_USAGE_CREDITS_ENV]: "0" }), false);
   assert.equal(usageCreditsAllowed({ [ALLOW_USAGE_CREDITS_ENV]: "false" }), false);
   assert.equal(usageCreditsAllowed({ [ALLOW_USAGE_CREDITS_ENV]: "1" }), true);
+  assert.equal(isUsingUsageCredits(undefined), false);
+  assert.equal(isUsingUsageCredits({ isUsingOverage: false, overageInUse: false }), false);
+  assert.equal(isUsingUsageCredits({ isUsingOverage: true }), true);
+  assert.equal(isUsingUsageCredits({ overageInUse: true }), true);
 });
 
 test("stops when Claude Code reports a request was charged to usage credits", async () => {
@@ -129,6 +139,79 @@ for await (const line of input) {
     assert.equal(allowed.rateLimit?.isUsingOverage, true);
   } finally {
     await closeClaudeProcesses();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("enforces overageInUse billing guard before retryable SSE errors even when a later rate-limit event clears it", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pi-claude-code-billing-sticky-")));
+  const script = join(root, "fake-claude.mjs");
+  const upstream = http.createServer(async (request, response) => {
+    for await (const _chunk of request);
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(
+      [
+        { type: "message_start", message: { id: "m_ov", role: "assistant", content: [], usage: { input_tokens: 1, output_tokens: 0 } } },
+        { type: "error", error: { type: "overloaded_error", message: "try again" } },
+      ]
+        .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+        .join(""),
+    );
+  });
+  await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", () => resolve()));
+  const { port } = upstream.address() as { port: number };
+  await writeFile(
+    script,
+    `#!/usr/bin/env node
+import readline from "node:readline";
+if (process.argv.includes("auth") && process.argv.includes("status")) {
+  console.log(JSON.stringify({loggedIn: true, authMethod: "claude.ai", subscriptionType: "max"}));
+  process.exit(0);
+}
+for await (const line of readline.createInterface({input: process.stdin, crlfDelay: Infinity})) {
+  const frame = JSON.parse(line);
+  if (frame.type !== "user") continue;
+  const r = await fetch(process.env.ANTHROPIC_BASE_URL + "/v1/messages", {
+    method: "POST",
+    headers: {"content-type": "application/json"},
+    body: JSON.stringify({model: "sonnet", messages: [frame.message]}),
+  });
+  await r.text();
+  // First event reports overageInUse; later event clears it. Billing guard must still win over overloaded_error.
+  console.log(JSON.stringify({type: "rate_limit_event", rate_limit_info: {status: "allowed_warning", rateLimitType: "five_hour", overageInUse: true}}));
+  console.log(JSON.stringify({type: "rate_limit_event", rate_limit_info: {status: "allowed", rateLimitType: "seven_day", overageInUse: false}}));
+  console.log(JSON.stringify({type: "result", subtype: "error_during_execution", is_error: true}));
+}
+`,
+    "utf8",
+  );
+  const executable = process.platform === "win32" ? join(root, "fake-claude.cmd") : script;
+  if (executable !== script) {
+    await writeFile(executable, `@ECHO off\r\n"${process.execPath}" "${script}" %*\r\n`, "utf8");
+  }
+  await chmod(executable, 0o755);
+  try {
+    await assert.rejects(
+      runClaudeRequest({
+        model: "sonnet",
+        cwd: root,
+        frames: [{ type: "user", message: { role: "user", content: [{ type: "text", text: "hi" }] } }],
+        systemPrompt: "system",
+        manifest: [],
+        extraBody: { tools: [] },
+        upstreamUrl: `http://127.0.0.1:${port}`,
+        env: { PI_CLAUDE_CODE_COMMAND: executable },
+        timeoutMs: 5_000,
+      }),
+      (error: Error) => {
+        assert.match(error.message, /^Claude Code billing: .*usage credits/);
+        assert.equal(isRetryableAssistantError(failedMessage(error.message)), false);
+        return true;
+      },
+    );
+  } finally {
+    await closeClaudeProcesses();
+    await new Promise<void>((resolve) => upstream.close(() => resolve()));
     await rm(root, { recursive: true, force: true });
   }
 });

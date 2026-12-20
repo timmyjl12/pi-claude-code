@@ -1,6 +1,7 @@
 import * as http from "node:http";
 import * as https from "node:https";
 import { randomBytes } from "node:crypto";
+import * as net from "node:net";
 import type { AddressInfo } from "node:net";
 import type { AnthropicStreamEvent, NativeContentBlock, NativeMessage } from "./native-types.ts";
 
@@ -14,6 +15,8 @@ export class AnthropicCapture {
   incompleteToolCall = false;
   /** Error reported inside an otherwise successful (HTTP 200) event stream. */
   error?: string;
+  /** Anthropic error type reported inside an HTTP 200 event stream (e.g. `api_error`, `overloaded_error`). */
+  errorType?: string;
   private pending = "";
   private readonly decoder = new TextDecoder();
   private readonly argumentsByIndex = new Map<number, string>();
@@ -93,6 +96,7 @@ export class AnthropicCapture {
         break;
       case "error": {
         const { type, message } = event.error ?? {};
+        this.errorType = typeof type === "string" && type ? type : undefined;
         this.error = [type, message].filter(Boolean).join(": ") || "unknown stream error";
         break;
       }
@@ -116,6 +120,31 @@ const STRIPPED_REQUEST_HEADERS = new Set([
 
 const STRIPPED_RESPONSE_HEADERS = new Set(["connection", "transfer-encoding", "server", "date"]);
 const MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Per-address connect budget for Node's Happy Eyeballs. The 250 ms default
+ * abandons IPv4 handshakes that need a retransmitted SYN; api.anthropic.com has
+ * a single IPv4 address, so on hosts without an IPv6 route the request then
+ * fails with AggregateError [ETIMEDOUT, ENETUNREACH]. 5 s covers two SYN
+ * retransmissions (~1 s and ~3 s). A larger process default is kept.
+ */
+const MIN_CONNECT_ATTEMPT_TIMEOUT_MS = 5_000;
+
+// Reuse upstream TCP/TLS connections across turns and across freshly spawned
+// Claude Code workers (e.g. after tool-use boundaries). Node unrefs idle
+// keep-alive sockets automatically so the pool never keeps the process alive.
+const UPSTREAM_HTTPS_AGENT = new https.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15_000,
+  maxSockets: 16,
+  maxFreeSockets: 4,
+});
+const UPSTREAM_HTTP_AGENT = new http.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15_000,
+  maxSockets: 16,
+  maxFreeSockets: 4,
+});
 
 class RequestBodyTooLargeError extends Error {
   constructor() {
@@ -170,6 +199,7 @@ export class TurnRelay {
   private readonly prefix = `/turn/${randomBytes(32).toString("base64url")}`;
   private readonly server: http.Server;
   private readonly sockets = new Set<Destroyable>();
+  private readonly cancelWaiters = new Set<(error: Error) => void>();
   private readonly active = new Set<Promise<void>>();
   private cancelled = false;
   private closed = false;
@@ -239,7 +269,10 @@ export class TurnRelay {
     this.onResponse = undefined;
     if (this.cancelled) return;
     this.cancelled = true;
-    for (const socket of this.sockets) socket.destroy(new Error("Claude Code request aborted"));
+    const cancelError = new Error("Claude Code request aborted");
+    for (const waiter of this.cancelWaiters) waiter(cancelError);
+    this.cancelWaiters.clear();
+    for (const socket of this.sockets) socket.destroy(cancelError);
     this.sockets.clear();
     this.server.closeAllConnections?.();
   }
@@ -312,6 +345,7 @@ export class TurnRelay {
 
     let upstreamRequest: http.ClientRequest | undefined;
     let upstreamResponseRef: http.IncomingMessage | undefined;
+    let upstreamEnded = false;
     try {
       const originalBody = await this.readBody(request);
       this.originalRequestBody = originalBody;
@@ -339,15 +373,22 @@ export class TurnRelay {
 
       const pathPrefix = this.upstream.pathname.replace(/\/$/u, "");
       const transport = this.upstream.protocol === "https:" ? https : http;
-      upstreamRequest = transport.request({
+      const agent = this.upstream.protocol === "https:" ? UPSTREAM_HTTPS_AGENT : UPSTREAM_HTTP_AGENT;
+      const requestOptions: https.RequestOptions & Pick<net.TcpNetConnectOpts, "autoSelectFamilyAttemptTimeout"> = {
         protocol: this.upstream.protocol,
         hostname: this.upstream.hostname,
         port: this.upstream.port || undefined,
         method: "POST",
         path: `${pathPrefix}/v1/messages${requestUrl.search}`,
         headers,
+        agent,
         timeout: this.timeoutMs,
-      });
+        autoSelectFamilyAttemptTimeout: Math.max(
+          MIN_CONNECT_ATTEMPT_TIMEOUT_MS,
+          net.getDefaultAutoSelectFamilyAttemptTimeout(),
+        ),
+      };
+      upstreamRequest = transport.request(requestOptions);
       this.sockets.add(upstreamRequest);
       upstreamRequest.on("timeout", () => {
         const timeoutError = new Error("Claude Code upstream request timed out");
@@ -356,17 +397,46 @@ export class TurnRelay {
       });
 
       const upstreamResponse = await new Promise<http.IncomingMessage>((resolve, reject) => {
-        const onResponse = (res: http.IncomingMessage) => {
+        let settled = false;
+        const cleanup = () => {
+          clearTimeout(waitTimer);
+          this.cancelWaiters.delete(onCancel);
+          upstreamRequest!.off("response", onResponse);
           upstreamRequest!.off("error", onError);
+        };
+        const onResponse = (res: http.IncomingMessage) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
           upstreamRequest!.on("error", () => undefined);
           resolve(res);
         };
         const onError = (error: Error) => {
-          upstreamRequest!.off("response", onResponse);
+          if (settled) return;
+          settled = true;
+          cleanup();
           reject(error);
         };
+        const onCancel = (error: Error) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          upstreamRequest!.on("error", () => undefined);
+          upstreamRequest!.destroy(error);
+          reject(error);
+        };
+        // Bound queue wait (e.g. while all pooled sockets are busy) as well as socket I/O.
+        const waitTimer = setTimeout(() => {
+          onCancel(new Error("Claude Code upstream request timed out"));
+        }, this.timeoutMs);
+        waitTimer.unref?.();
+        this.cancelWaiters.add(onCancel);
         upstreamRequest!.once("response", onResponse);
         upstreamRequest!.once("error", onError);
+        if (this.cancelled) {
+          onCancel(new Error("Claude Code request aborted"));
+          return;
+        }
         upstreamRequest!.end(body);
       });
       upstreamResponseRef = upstreamResponse;
@@ -397,6 +467,7 @@ export class TurnRelay {
         }
         if (!response.write(chunk)) await this.waitForDrain(response);
       }
+      upstreamEnded = true;
       if (this.status === 200) this.capture.finish();
       response.end();
     } catch (error) {
@@ -422,7 +493,9 @@ export class TurnRelay {
       if (upstreamResponseRef) this.sockets.delete(upstreamResponseRef);
       this.sockets.delete(request);
       this.sockets.delete(response);
-      upstreamRequest?.destroy();
+      // Only destroy the upstream request when the response did not finish cleanly;
+      // destroying a completed request would tear down the pooled keep-alive socket.
+      if (!upstreamEnded) upstreamRequest?.destroy();
     }
   }
 

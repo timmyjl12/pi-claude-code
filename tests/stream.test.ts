@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import * as http from "node:http";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { cachedClaudeProcessCount, closeClaudeProcesses } from "../src/claude-cli.ts";
+import { cachedClaudeProcessCount, closeClaudeProcesses, runClaudeRequest } from "../src/claude-cli.ts";
 import { CLAUDE_CODE_MODELS } from "../src/model-catalog.ts";
 import { streamClaudeCode } from "../src/stream.ts";
 import { nativeToolName } from "../src/transcript.ts";
@@ -194,7 +195,7 @@ for await (const line of readline.createInterface({input: process.stdin, crlfDel
     const first = await send([user("one")]);
     const secondTurn = [user("one"), first, user("two")];
     const second = await send(secondTurn);
-    assert.deepEqual(await starts(), ["start maxOutput=default"], "turn 2 continues the retained process");
+    assert.deepEqual(await starts(), [`start maxOutput=${model.maxTokens}`], "turn 2 continues the retained process");
 
     await send(secondTurn, { maxTokens: 1, disableContinuation: true });
     assert.equal(cachedClaudeProcessCount(), 1, "the session's process is still retained after the replay");
@@ -202,7 +203,7 @@ for await (const line of readline.createInterface({input: process.stdin, crlfDel
     await send([...secondTurn, second, user("three")]);
     assert.deepEqual(
       await starts(),
-      ["start maxOutput=default", "start maxOutput=1"],
+      [`start maxOutput=${model.maxTokens}`, "start maxOutput=1"],
       "one extra process for the replay; turn 3 continues the original",
     );
   } finally {
@@ -340,4 +341,276 @@ test("a mixed cut closes text but rejects the late tool block", async () => {
   assert.equal(eventTypes.filter((type) => type === "text_end").length, 1);
   assert.equal(eventTypes.includes("done"), false);
   assert.equal(eventTypes.includes("toolcall_end"), false);
+});
+
+test("streamClaudeCode defaults maxTokens, resolves session cwd, and records responseModel", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pi-claude-code-stream-meta-")));
+  const sessionDir = join(root, "worktree");
+  await mkdir(sessionDir, { recursive: true });
+  const observedPath = join(root, "observed.json");
+  const script = join(root, "fake-claude.mjs");
+  await writeFile(
+    script,
+    `#!/usr/bin/env node
+import { readFileSync, writeFileSync } from "node:fs";
+import readline from "node:readline";
+if (process.argv.includes("auth") && process.argv.includes("status")) {
+  console.log(JSON.stringify({loggedIn: true, authMethod: "claude.ai", subscriptionType: "test"}));
+  process.exit(0);
+}
+const settingsIdx = process.argv.indexOf("--settings");
+const settings = settingsIdx >= 0 ? JSON.parse(readFileSync(process.argv[settingsIdx + 1], "utf8")) : {};
+writeFileSync(${JSON.stringify(observedPath)}, JSON.stringify({
+  cwd: process.cwd(),
+  maxOutputEnv: process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS,
+  silentTurnReminder: process.env.CLAUDE_CODE_SILENT_TURN_REMINDER,
+  disableAttachments: process.env.CLAUDE_CODE_DISABLE_ATTACHMENTS,
+  disableAccountDialog: process.env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG,
+  extraBody: JSON.parse(settings.env?.CLAUDE_CODE_EXTRA_BODY ?? "{}"),
+}));
+for await (const line of readline.createInterface({input: process.stdin, crlfDelay: Infinity})) {
+  const frame = JSON.parse(line);
+  if (frame.type !== "user") continue;
+  const usage = {input_tokens: 2, output_tokens: 1};
+  const events = [
+    {type: "message_start", message: {id: "m_res", model: "claude-opus-5-5", role: "assistant", content: [], usage}},
+    {type: "content_block_start", index: 0, content_block: {type: "text", text: ""}},
+    {type: "content_block_delta", index: 0, delta: {type: "text_delta", text: "ok"}},
+    {type: "content_block_stop", index: 0},
+    {type: "message_delta", delta: {stop_reason: "end_turn"}, usage},
+    {type: "message_stop"}
+  ];
+  for (const event of events) console.log(JSON.stringify({type: "stream_event", event}));
+  console.log(JSON.stringify({type: "assistant", message: {id: "m_res", model: "claude-opus-5-5", role: "assistant", content: [{type: "text", text: "ok"}], stop_reason: "end_turn", usage}}));
+  console.log(JSON.stringify({type: "result", subtype: "success", is_error: false, usage}));
+}
+`,
+    "utf8",
+  );
+  const executable = await launchable(script);
+  const defaultModel = CLAUDE_CODE_MODELS.find((candidate) => candidate.id === "default")!;
+  try {
+    const stream = streamClaudeCode(
+      defaultModel,
+      {
+        messages: [
+          {
+            role: "system",
+            content: `system\n<cwd>\n${sessionDir}\n</cwd>`,
+            sections: { cwd: `<cwd>\n${sessionDir}\n</cwd>` },
+            timestamp: 0,
+          },
+          { role: "user", content: [{ type: "text", text: "hi" }], timestamp: 1 },
+        ],
+      } as never,
+      { env: { PI_CLAUDE_CODE_COMMAND: executable }, timeoutMs: 5_000, cacheRetention: "none" } as never,
+    );
+    for await (const _event of stream);
+    const message = await stream.result();
+    assert.equal(message.stopReason, "stop", message.errorMessage);
+    assert.equal(message.responseModel, "claude-opus-5-5");
+
+    const observed = JSON.parse(await readFile(observedPath, "utf8")) as {
+      cwd: string;
+      maxOutputEnv: string;
+      silentTurnReminder: string;
+      disableAttachments: string;
+      disableAccountDialog: string;
+      extraBody: { max_tokens?: number };
+    };
+    assert.equal(await realpath(observed.cwd), sessionDir);
+    assert.equal(observed.extraBody.max_tokens, defaultModel.maxTokens);
+    assert.equal(observed.maxOutputEnv, String(defaultModel.maxTokens));
+    assert.equal(observed.silentTurnReminder, "off");
+    assert.equal(observed.disableAttachments, "1");
+    assert.equal(observed.disableAccountDialog, "1");
+
+    // When model.maxTokens is 0 and options.maxTokens is omitted, max_tokens is omitted.
+    const zeroBudgetModel = { ...defaultModel, maxTokens: 0 };
+    const zeroStream = streamClaudeCode(
+      zeroBudgetModel,
+      {
+        messages: [
+          {
+            role: "system",
+            content: "system",
+            sections: { cwd: "<cwd>\nrelative/path\n</cwd>" },
+            timestamp: 0,
+          },
+          { role: "user", content: [{ type: "text", text: "hi" }], timestamp: 1 },
+        ],
+      } as never,
+      { env: { PI_CLAUDE_CODE_COMMAND: executable }, timeoutMs: 5_000, cacheRetention: "none" } as never,
+    );
+    for await (const _event of zeroStream);
+    const zeroMessage = await zeroStream.result();
+    assert.equal(zeroMessage.stopReason, "stop", zeroMessage.errorMessage);
+    const zeroObserved = JSON.parse(await readFile(observedPath, "utf8")) as {
+      cwd: string;
+      extraBody: { max_tokens?: number };
+    };
+    assert.equal(zeroObserved.extraBody.max_tokens, undefined);
+    assert.equal(await realpath(zeroObserved.cwd), await realpath(process.cwd()));
+    const notAbsDiag = zeroMessage.diagnostics?.find((d) => d.type === "claude-code.session-cwd-fallback");
+    assert.equal((notAbsDiag?.details as { reason?: string } | undefined)?.reason, "not-absolute");
+
+    // Malformed cwd section also reports reason: "malformed".
+    const malformedStream = streamClaudeCode(
+      zeroBudgetModel,
+      {
+        messages: [
+          {
+            role: "system",
+            content: "system",
+            sections: { cwd: "not-a-cwd-tag" },
+            timestamp: 0,
+          },
+          { role: "user", content: [{ type: "text", text: "hi" }], timestamp: 1 },
+        ],
+      } as never,
+      { env: { PI_CLAUDE_CODE_COMMAND: executable }, timeoutMs: 5_000, cacheRetention: "none" } as never,
+    );
+    for await (const _event of malformedStream);
+    const malformedMessage = await malformedStream.result();
+    assert.equal(malformedMessage.stopReason, "stop", malformedMessage.errorMessage);
+    const malformedDiag = malformedMessage.diagnostics?.find((d) => d.type === "claude-code.session-cwd-fallback");
+    assert.equal((malformedDiag?.details as { reason?: string } | undefined)?.reason, "malformed");
+  } finally {
+    await closeClaudeProcesses();
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+test("surfaces refusal stop_details and model_refusal_no_fallback even when fallback POST is denied", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pi-claude-code-refusal-")));
+  const relayScript = join(root, "fake-claude-relay.mjs");
+  const streamScript = join(root, "fake-claude-stream.mjs");
+  // Part 1: Relay path — simulate Claude Code 2.1.345+ attempting a refusal-fallback
+  // second POST to the single-use TurnRelay (which denies it) and emitting model_refusal_no_fallback.
+  const upstream = http.createServer(async (request, response) => {
+    for await (const _chunk of request);
+    response.writeHead(200, { "content-type": "text/event-stream", "request-id": "req_refusal_1" });
+    const usage = { input_tokens: 5, output_tokens: 2 };
+    const events = [
+      { type: "message_start", message: { id: "m_ref", role: "assistant", content: [], usage } },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "cannot comply" } },
+      { type: "content_block_stop", index: 0 },
+      {
+        type: "message_delta",
+        delta: {
+          stop_reason: "refusal",
+          stop_details: { type: "refusal", category: "cryptanalysis", explanation: "flagged by safety classifier" },
+        },
+        usage,
+      },
+      { type: "message_stop" },
+    ];
+    response.end(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""));
+  });
+  await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", () => resolve()));
+  const { port } = upstream.address() as { port: number };
+  await writeFile(
+    relayScript,
+    `#!/usr/bin/env node
+import readline from "node:readline";
+if (process.argv.includes("auth") && process.argv.includes("status")) {
+  console.log(JSON.stringify({loggedIn: true, authMethod: "claude.ai", subscriptionType: "test"}));
+  process.exit(0);
+}
+for await (const line of readline.createInterface({input: process.stdin, crlfDelay: Infinity})) {
+  const frame = JSON.parse(line);
+  if (frame.type !== "user") continue;
+  const first = await fetch(process.env.ANTHROPIC_BASE_URL + "/v1/messages", {
+    method: "POST",
+    headers: {"content-type": "application/json"},
+    body: JSON.stringify({model: "claude-opus-5-5", messages: [frame.message]}),
+  });
+  await first.text();
+  // Attempt a native refusal-fallback retry; TurnRelay must deny it cleanly.
+  const retry = await fetch(process.env.ANTHROPIC_BASE_URL + "/v1/messages", {
+    method: "POST",
+    headers: {"content-type": "application/json"},
+    body: JSON.stringify({model: "claude-opus-5", messages: [frame.message]}),
+  });
+  await retry.text();
+  console.log(JSON.stringify({
+    type: "system",
+    subtype: "model_refusal_no_fallback",
+    original_model: "claude-opus-5-5",
+    request_id: "req_refusal_1",
+    api_refusal_category: "cryptanalysis",
+    api_refusal_explanation: "flagged by safety classifier",
+    content: "Refused"
+  }));
+  console.log(JSON.stringify({type: "result", subtype: "error_during_execution", is_error: true, usage: {input_tokens: 5, output_tokens: 2}}));
+}
+`,
+    "utf8",
+  );
+  // Part 2: streamClaudeCode path — emit refusal via incremental message_delta.stop_details ONLY
+  // (final assistant message omits stop_details and no refusal system event is sent).
+  await writeFile(
+    streamScript,
+    `#!/usr/bin/env node
+import readline from "node:readline";
+if (process.argv.includes("auth") && process.argv.includes("status")) {
+  console.log(JSON.stringify({loggedIn: true, authMethod: "claude.ai", subscriptionType: "test"}));
+  process.exit(0);
+}
+for await (const line of readline.createInterface({input: process.stdin, crlfDelay: Infinity})) {
+  const frame = JSON.parse(line);
+  if (frame.type !== "user") continue;
+  const usage = {input_tokens: 5, output_tokens: 2};
+  const stopDetails = {type: "refusal", category: "cryptanalysis", explanation: "flagged by safety classifier"};
+  const events = [
+    {type: "message_start", message: {id: "m_ref", role: "assistant", content: [], usage}},
+    {type: "content_block_start", index: 0, content_block: {type: "text", text: ""}},
+    {type: "content_block_delta", index: 0, delta: {type: "text_delta", text: "cannot comply"}},
+    {type: "content_block_stop", index: 0},
+    {type: "message_delta", delta: {stop_reason: "refusal", stop_details: stopDetails}, usage},
+    {type: "message_stop"}
+  ];
+  for (const event of events) console.log(JSON.stringify({type: "stream_event", event}));
+  console.log(JSON.stringify({type: "assistant", message: {id: "m_ref", role: "assistant", content: [{type: "text", text: "cannot comply"}], stop_reason: "refusal", usage}}));
+  console.log(JSON.stringify({type: "result", subtype: "success", is_error: false, usage}));
+}
+`,
+    "utf8",
+  );
+  const relayExe = await launchable(relayScript);
+  const streamExe = await launchable(streamScript);
+  const model = CLAUDE_CODE_MODELS.find((candidate) => candidate.id === "claude-opus-5-5")!;
+  try {
+    const relayOut = await runClaudeRequest({
+      model: "claude-opus-5-5",
+      cwd: root,
+      frames: [{ type: "user", message: { role: "user", content: [{ type: "text", text: "analyze cipher" }] } }],
+      systemPrompt: "system",
+      manifest: [],
+      extraBody: { tools: [] },
+      upstreamUrl: `http://127.0.0.1:${port}`,
+      env: { PI_CLAUDE_CODE_COMMAND: relayExe },
+      timeoutMs: 5_000,
+    });
+    assert.equal(relayOut.message.stop_reason, "refusal");
+    assert.equal(relayOut.message.stop_details?.category, "cryptanalysis");
+    assert.equal(relayOut.refusal?.subtype, "model_refusal_no_fallback");
+    assert.equal(relayOut.relay.blockedRequests, 1);
+
+    const stream = streamClaudeCode(
+      model,
+      { messages: [{ role: "user", content: [{ type: "text", text: "analyze cipher" }], timestamp: 0 }] } as never,
+      { env: { PI_CLAUDE_CODE_COMMAND: streamExe }, timeoutMs: 5_000, cacheRetention: "none" } as never,
+    );
+    for await (const _event of stream);
+    const message = await stream.result();
+    assert.equal(message.stopReason, "error");
+    assert.match(message.errorMessage ?? "", /The model refused to complete the request \(category: cryptanalysis: flagged by safety classifier\)/u);
+    assert.ok(message.diagnostics?.some((d) => d.type === "claude-code.refusal"));
+  } finally {
+    await closeClaudeProcesses();
+    await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
 });

@@ -89,9 +89,48 @@ function nativeToolUseId(id: string): string {
   return id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
 }
 
+/**
+ * Like pi-ai's transformMessages: skip aborted or errored assistant turns and
+ * their stale results, and synthesize an error result for any tool call left
+ * without a result before the next non-system message or the end of history.
+ */
+function pairToolCalls(messages: Message[]): Message[] {
+  const output: Message[] = [];
+  const pending = new Map<string, string>();
+  const close = () => {
+    for (const [id, name] of pending) {
+      output.push({
+        role: "toolResult",
+        toolCallId: id,
+        toolName: name,
+        content: [{ type: "text", text: "No result provided" }],
+        isError: true,
+        timestamp: Date.now(),
+      });
+    }
+    pending.clear();
+  };
+  for (const message of messages) {
+    if (message.role === "toolResult") {
+      if (pending.delete(message.toolCallId)) output.push(message);
+      continue;
+    }
+    if (message.role !== "system") close();
+    if (message.role === "assistant") {
+      if (message.stopReason === "error" || message.stopReason === "aborted") continue;
+      for (const block of message.content) {
+        if (block.type === "toolCall") pending.set(block.id, block.name);
+      }
+    }
+    output.push(message);
+  }
+  close();
+  return output;
+}
+
 export function prepareMessages(messages: Message[], model: Model<any>): Message[] {
   const toolCallIds = new Map<string, string>();
-  return messages.map((message) => {
+  return pairToolCalls(messages).map((message) => {
     if (message.role === "toolResult") {
       const id = toolCallIds.get(message.toolCallId);
       return id && id !== message.toolCallId ? { ...message, toolCallId: id } : message;
@@ -169,10 +208,14 @@ function imageBlock(block: ImageContent): Record<string, unknown> {
 }
 
 function userContent(content: string | (TextContent | ImageContent)[]): unknown[] {
-  if (typeof content === "string") return content ? [{ type: "text", text: sanitizeSurrogates(content) }] : [];
-  return content.map((block) =>
-    block.type === "text" ? { type: "text", text: sanitizeSurrogates(block.text) } : imageBlock(block),
-  );
+  // Claude Code drops blank text blocks from user messages, so keeping them
+  // here would leave canonical blocks with no counterpart on the wire.
+  if (typeof content === "string") return content.trim() ? [{ type: "text", text: sanitizeSurrogates(content) }] : [];
+  return content
+    .filter((block) => block.type !== "text" || block.text.trim())
+    .map((block) =>
+      block.type === "text" ? { type: "text", text: sanitizeSurrogates(block.text) } : imageBlock(block),
+    );
 }
 
 function toolResultContent(message: ToolResultMessage): string | unknown[] {
@@ -220,22 +263,36 @@ function canonicalAssistantContent(message: AssistantMessage): NativeContentBloc
   return blocks;
 }
 
+/**
+ * Claude Code writes a `(no content)` placeholder when a turn ends with no text
+ * or thinking, then removes that placeholder turn on replay and merges adjacent
+ * user messages. Treating placeholder-only assistant messages as empty keeps
+ * Pi's frame boundaries aligned with Claude Code's.
+ */
+function isNoContentPlaceholder(blocks: readonly NativeContentBlock[]): boolean {
+  return (
+    blocks.length > 0 &&
+    blocks.every((block) => block.type === "text" && block.text.trim() === "(no content)")
+  );
+}
+
 function assistantContent(message: AssistantMessage): NativeContentBlock[] {
   const carrier = replayCarrier(message);
+  let blocks: NativeContentBlock[];
   if (carrier && projectionsEqual(assistantProjection(message), carrier.projection)) {
-    return clone(carrier.message.content);
-  }
-
-  // A changed projection must not restore stale signed thinking. For messages
-  // produced by this provider without a carrier (for example an old session),
-  // canonical signed blocks are still the best available replay.
-  if (carrier) {
-    return canonicalAssistantContent({
+    blocks = clone(carrier.message.content);
+  } else if (carrier) {
+    // A changed projection must not restore stale signed thinking. For messages
+    // produced by this provider without a carrier (for example an old session),
+    // canonical signed blocks are still the best available replay.
+    blocks = canonicalAssistantContent({
       ...message,
       content: message.content.filter((block) => block.type !== "thinking"),
     });
+  } else {
+    blocks = canonicalAssistantContent(message);
   }
-  return canonicalAssistantContent(message);
+  return isNoContentPlaceholder(blocks) ? [] : blocks;
 }
 
 export function prepareFrames(messages: Message[]): NativeFrame[] {
@@ -246,6 +303,7 @@ export function prepareFrames(messages: Message[]): NativeFrame[] {
 
     let role: "user" | "assistant";
     let blocks: unknown[];
+    let model: string | undefined;
 
     if (message.role === "user") {
       role = "user";
@@ -253,6 +311,10 @@ export function prepareFrames(messages: Message[]): NativeFrame[] {
     } else if (message.role === "assistant") {
       role = "assistant";
       blocks = assistantContent(message);
+      // Claude Code strips signed thinking from replayed turns whose model it
+      // cannot confirm. Prefer the model that answered: aliases like "default"
+      // cannot be confirmed and may move.
+      model = message.responseModel ?? message.model;
     } else {
       role = "user";
       blocks = [
@@ -268,9 +330,14 @@ export function prepareFrames(messages: Message[]): NativeFrame[] {
     if (blocks.length === 0) continue;
     const previous = frames.at(-1);
     if (role === "user" && previous?.type === "user") {
+      const last = previous.message.content.at(-1) as { type?: string } | undefined;
+      const first = blocks[0] as { type?: string; text?: string } | undefined;
+      if (last?.type === "text" && first?.type === "text" && typeof first.text === "string" && !/^\s/u.test(first.text)) {
+        blocks[0] = { ...first, text: `\n\n${first.text}` };
+      }
       previous.message.content.push(...blocks);
     } else {
-      frames.push({ type: role, message: { role, content: blocks } });
+      frames.push({ type: role, message: { role, content: blocks, ...(model ? { model } : {}) } });
     }
   }
 

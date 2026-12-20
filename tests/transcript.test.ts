@@ -518,3 +518,117 @@ test("aliased names flow through replay frames and native tool changes", () => {
     { type: "tool_addition", tool: { type: "tool_reference", name: nativeToolName(LONG_RADIUS) } },
   ]);
 });
+
+test("prepareMessages drops aborted/errored turns and answers orphaned tool calls", () => {
+  const model = modelFromDiscovery({
+    value: "sonnet",
+    resolvedModel: "claude-sonnet-5-5",
+    displayName: "Sonnet 5.5",
+    description: "",
+  });
+  const abortedAssistant: AssistantMessage = {
+    role: "assistant",
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+    content: [{ type: "toolCall", id: "aborted_call", name: "read", arguments: {} }],
+    usage,
+    stopReason: "aborted",
+    timestamp: 1,
+  };
+  const orphanedAssistant: AssistantMessage = {
+    role: "assistant",
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+    content: [{ type: "toolCall", id: "orphan_call", name: "bash", arguments: { command: "ls" } }],
+    usage,
+    stopReason: "toolUse",
+    timestamp: 2,
+  };
+  const messages: Message[] = [
+    { role: "user", content: "start", timestamp: 0 },
+    abortedAssistant,
+    {
+      role: "toolResult",
+      toolCallId: "aborted_call",
+      toolName: "read",
+      content: [{ type: "text", text: "stale" }],
+      isError: false,
+      timestamp: 1,
+    },
+    orphanedAssistant,
+    { role: "user", content: "continue", timestamp: 3 },
+  ];
+
+  const prepared = prepareMessages(messages, model);
+  assert.equal(prepared.length, 4);
+  assert.equal(prepared[0]?.role, "user");
+  assert.equal(prepared[1]?.role, "assistant");
+  assert.equal(prepared[2]?.role, "toolResult");
+  if (prepared[2]?.role === "toolResult") {
+    assert.equal(prepared[2].toolCallId, "orphan_call");
+    assert.equal(prepared[2].isError, true);
+    assert.deepEqual(prepared[2].content, [{ type: "text", text: "No result provided" }]);
+  }
+  assert.equal(prepared[3]?.role, "user");
+});
+
+test("prepareFrames tags replayed assistant turns with responseModel or model", () => {
+  const assistant: AssistantMessage = {
+    role: "assistant",
+    api: "claude-code-stream-json",
+    provider: "claude-code",
+    model: "default",
+    responseModel: "claude-opus-5-5",
+    content: [
+      { type: "thinking", thinking: "reason", thinkingSignature: "sig" },
+      { type: "text", text: "done" },
+    ],
+    usage,
+    stopReason: "stop",
+    timestamp: 1,
+  };
+  const frames = prepareFrames([
+    { role: "user", content: "hi", timestamp: 0 },
+    assistant,
+    { role: "user", content: "next", timestamp: 2 },
+  ]);
+  assert.equal(frames[0]?.message.model, undefined);
+  assert.equal(frames[1]?.message.model, "claude-opus-5-5");
+});
+
+test("prepareFrames drops blank user text, skips (no content) assistants, and separates merged user text", () => {
+  const noContentAssistant: AssistantMessage = {
+    role: "assistant",
+    api: "claude-code-stream-json",
+    provider: "claude-code",
+    model: "claude-sonnet-5-5",
+    content: [{ type: "text", text: "(no content)" }],
+    usage,
+    stopReason: "stop",
+    timestamp: 1,
+  };
+  const frames = prepareFrames([
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "" },
+        { type: "text", text: "   " },
+        { type: "image", mimeType: "image/png", data: "AAAA" },
+        { type: "text", text: "first prompt" },
+      ],
+      timestamp: 0,
+    },
+    noContentAssistant,
+    { role: "user", content: [{ type: "text", text: "status: all clear" }], timestamp: 2 },
+    { role: "user", content: [{ type: "text", text: "\nalready spaced" }], timestamp: 3 },
+  ]);
+  assert.equal(frames.length, 1);
+  assert.deepEqual(frames[0]?.message.content, [
+    { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } },
+    { type: "text", text: "first prompt" },
+    { type: "text", text: "\n\nstatus: all clear" },
+    { type: "text", text: "\nalready spaced" },
+  ]);
+});

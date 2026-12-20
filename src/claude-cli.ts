@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants as fsConstants, existsSync } from "node:fs";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { accessSync, constants as fsConstants, statSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,7 +8,12 @@ import { createInterface } from "node:readline";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { registerSessionResourceCleanup } from "@earendil-works/pi-ai";
 import { TurnRelay, type TurnRelayResponseInfo } from "./turn-relay.ts";
-import { usageCreditsAllowed, usageCreditsChargeError, type RateLimitInfo } from "./billing.ts";
+import {
+  isUsingUsageCredits,
+  usageCreditsAllowed,
+  usageCreditsChargeError,
+  type RateLimitInfo,
+} from "./billing.ts";
 import { envFlagEnabled } from "./env.ts";
 import type { DiscoveredClaudeModel } from "./model-catalog.ts";
 import type {
@@ -16,6 +21,7 @@ import type {
   NativeFrame,
   NativeMessage,
   NativeOutputEvent,
+  NativeRefusalEvent,
   NativeResult,
   NativeUsage,
 } from "./native-types.ts";
@@ -39,7 +45,8 @@ export interface ClaudeStatus {
   command?: string;
   /**
    * Set when `claude auth status` could not be spawned, exited without a JSON
-   * payload, or returned unparsable JSON. A genuine logout leaves this unset.
+   * payload, or returned JSON without a boolean `loggedIn`. A genuine logout
+   * leaves this unset.
    */
   diagnostic?: boolean;
 }
@@ -82,6 +89,8 @@ export interface RunClaudeOutput {
   initialSystemMessages?: unknown[];
   /** Latest plan-limit status Claude Code reported for this turn. */
   rateLimit?: RateLimitInfo;
+  /** Refusal fallback/no-fallback metadata Claude Code reported for this turn. */
+  refusal?: NativeRefusalEvent;
 }
 
 function configuredCommand(env: Record<string, string | undefined>): string {
@@ -101,38 +110,54 @@ function envValue(env: Record<string, string | undefined>, name: string): string
   return key === undefined ? undefined : env[key];
 }
 
-async function executable(path: string): Promise<boolean> {
+/**
+ * Whether a candidate exists (and, off Windows, is executable). Synchronous on
+ * purpose: a missing path through async `access` costs milliseconds (a thrown
+ * error plus a thread-pool hop) against ~40 us for a non-throwing `statSync`,
+ * and PATH lookup probes mostly missing paths.
+ */
+function executable(path: string): boolean {
   try {
-    await access(path, process.platform === "win32" ? fsConstants.F_OK : fsConstants.X_OK);
+    if (!statSync(path, { throwIfNoEntry: false })) return false;
+  } catch {
+    // A Windows app execution alias (WindowsApps\pwsh.exe) exists but refuses
+    // stat with EACCES; let access decide, as it always has.
+  }
+  try {
+    accessSync(path, process.platform === "win32" ? fsConstants.F_OK : fsConstants.X_OK);
     return true;
   } catch {
     return false;
   }
 }
 
-/** Candidate paths for a command name, in the order Windows would resolve them. */
-function commandCandidates(command: string, env: Record<string, string | undefined>): string[] {
+/**
+ * Candidate paths for a command name, in the order Windows would resolve them.
+ * Windows paths are case-insensitive, so repeated PATH directories or PATHEXT
+ * suffixes in any spelling are probed once. Exported for tests.
+ */
+export function commandCandidates(command: string, env: Record<string, string | undefined>): string[] {
   if (isAbsolute(command) || command.includes("/") || command.includes("\\")) return [resolve(command)];
 
-  const hasWindowsExtension = process.platform === "win32" && extname(command) !== "";
-  const extensions =
-    process.platform === "win32"
-      ? hasWindowsExtension
-        ? [""]
-        : [
-            ...new Set(
-              (envValue(env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD")
-                .split(";")
-                .map((suffix) => suffix.trim().toLowerCase())
-                .filter(Boolean),
-            ),
-          ]
-      : [""];
+  const win32 = process.platform === "win32";
+  const extensions = win32
+    ? extname(command) !== ""
+      ? [""]
+      : (envValue(env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD")
+          .split(";")
+          .map((suffix) => suffix.trim())
+          .filter(Boolean)
+    : [""];
   const candidates: string[] = [];
+  const seen = new Set<string>();
   for (const directory of (envValue(env, "PATH") || "").split(delimiter)) {
     if (!directory) continue;
     for (const suffix of extensions) {
-      candidates.push(join(directory, command + suffix));
+      const candidate = resolve(directory, command + suffix);
+      const key = win32 ? candidate.toLowerCase() : candidate;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push(candidate);
     }
   }
   return candidates;
@@ -141,10 +166,7 @@ function commandCandidates(command: string, env: Record<string, string | undefin
 export async function resolveClaudeExecutable(
   env: Record<string, string | undefined> = process.env,
 ): Promise<string | undefined> {
-  for (const candidate of commandCandidates(configuredCommand(env), env)) {
-    if (await executable(candidate)) return candidate;
-  }
-  return undefined;
+  return commandCandidates(configuredCommand(env), env).find(executable);
 }
 
 const powerShellCache = new Map<string, string>();
@@ -162,7 +184,7 @@ function resolvePowerShell(env: Record<string, string | undefined>): string {
   const cached = powerShellCache.get(cacheKey);
   if (cached) return cached;
   for (const command of ["pwsh", "powershell"]) {
-    const candidate = commandCandidates(command, env).find((path) => existsSync(path));
+    const candidate = commandCandidates(command, env).find(executable);
     if (candidate) {
       remember(powerShellCache, cacheKey, candidate);
       return candidate;
@@ -207,11 +229,20 @@ export async function captureProcess(
 
   const abort = () => killProcessTree(child);
   signal?.addEventListener("abort", abort, { once: true });
-  const timer = setTimeout(abort, timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    abort();
+  }, timeoutMs);
   timer.unref?.();
   try {
-    const code = await childExit(child);
+    const code = await childExit(child).catch((error: unknown) => {
+      signal?.throwIfAborted();
+      if (timedOut) throw new Error(`timed out after ${timeoutMs}ms`);
+      throw error;
+    });
     signal?.throwIfAborted();
+    if (timedOut) throw new Error(`timed out after ${timeoutMs}ms`);
     return { code, stdout, stderr };
   } finally {
     clearTimeout(timer);
@@ -245,6 +276,7 @@ function statusPayload(stdout: string): Record<string, unknown> | undefined {
 export async function getClaudeStatus(
   envInput: Record<string, string | undefined> = process.env,
   signal?: AbortSignal,
+  timeoutMs = 20_000,
 ): Promise<ClaudeStatus> {
   const env = claudeEnvironment(envInput);
   const command = await resolveClaudeExecutable(env);
@@ -252,7 +284,7 @@ export async function getClaudeStatus(
 
   let result: { code: number; stdout: string; stderr: string };
   try {
-    result = await captureProcess(command, ["auth", "status"], env, signal);
+    result = await captureProcess(command, ["auth", "status"], env, signal, timeoutMs);
   } catch (error) {
     if (signal?.aborted) throw error;
     const message = error instanceof Error ? error.message : String(error);
@@ -280,9 +312,22 @@ export async function getClaudeStatus(
     };
   }
 
+  if (typeof payload.loggedIn !== "boolean") {
+    // Missing or non-boolean `loggedIn` is an invalid payload, not a logout; do
+    // not echo raw account JSON in the error detail.
+    return {
+      available: true,
+      loggedIn: false,
+      subscription: false,
+      command,
+      diagnostic: true,
+      detail: `Claude Code status check failed (exit ${result.code}): auth status payload missing boolean loggedIn`,
+    };
+  }
+
   // Claude Code reports a logout as JSON with `loggedIn: false`, sometimes with
-  // a non-zero exit code. Only a JSON payload is authoritative for login state.
-  const loggedIn = payload.loggedIn === true;
+  // a non-zero exit code. Only a JSON payload with boolean `loggedIn` is authoritative.
+  const loggedIn = payload.loggedIn;
   const plan = typeof payload.subscriptionType === "string" ? payload.subscriptionType : undefined;
   return {
     available: true,
@@ -1044,6 +1089,8 @@ function processEnvironment(
     DISABLE_FEEDBACK_COMMAND: "1",
     CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: "1",
     CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
+    CLAUDE_CODE_DISABLE_ATTACHMENTS: "1",
+    CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: "1",
     // Claude Code would add these as reminders to user messages and tool
     // results. The relay also strips anything else it adds there.
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
@@ -1052,6 +1099,7 @@ function processEnvironment(
     DISABLE_AUTO_COMPACT: "1",
     DISABLE_COMPACT: "1",
     CLAUDE_CODE_TOTAL_TOKENS_REMINDER: "off",
+    CLAUDE_CODE_SILENT_TURN_REMINDER: "off",
     DISABLE_ERROR_REPORTING: "1",
   });
   // These flags also disable the feature flags that unlock Claude Code's served
@@ -1106,6 +1154,12 @@ export async function writeFrame(child: ChildProcess, frame: NativeFrame, signal
   return uuid;
 }
 
+/**
+ * Anthropic error types that stand for a server-side failure (HTTP 500 and 529).
+ * Sent as an error event inside a 200 stream, they are as transient as the status.
+ */
+const SERVER_STREAM_ERROR_TYPES = new Set(["api_error", "overloaded_error"]);
+
 /** True when the result names user messages and this turn's frame is not one of them. */
 function resultIsForAnotherMessage(result: NativeResult, uuid: string): boolean {
   const ids = result.user_message_uuids;
@@ -1134,6 +1188,7 @@ function withoutCacheControl(value: unknown): unknown {
 interface NativeRequestMessage {
   role?: string;
   content?: unknown;
+  output_config?: unknown;
 }
 
 function requestMessages(body: Buffer | undefined): NativeRequestMessage[] | undefined {
@@ -1226,6 +1281,7 @@ function stripCacheControl(blocks: unknown): void {
 function setReplayCacheBreakpoints(
   messages: NativeRequestMessage[],
   prefixMarkers: number,
+  trailingDateReminders = 0,
 ): void {
   const userIndexes = messages
     .map((message, index) => (message.role === "user" ? index : -1))
@@ -1245,8 +1301,11 @@ function setReplayCacheBreakpoints(
 
   const wanted: NativeRequestMessage[] = [];
   if (userIndexes.length >= 3) wanted.push(messages[userIndexes.at(-2)!]!);
-  const final = messages.at(-1);
-  if (final) wanted.push(final);
+  // The final breakpoint goes on the newest message before any trailing CLI
+  // date reminder. Pi-native system injections (even date-shaped ones) stay
+  // ahead of the CLI reminder and keep their breakpoint.
+  const finalIndex = messages.length - 1 - trailingDateReminders;
+  if (finalIndex >= 0) wanted.push(messages[finalIndex]!);
   for (const message of wanted) setCacheBreakpoint(message);
 
   // Never exceed the limit: drop the oldest message markers first, the tail last.
@@ -1278,19 +1337,61 @@ function isImageScaleNote(block: unknown): boolean {
   );
 }
 
+/** Claude Code's note in place of an image it removed to keep the request under its media limits. */
+function isMediaRemovedNote(block: unknown): boolean {
+  return (
+    isBlock(block) &&
+    block.type === "text" &&
+    typeof block.text === "string" &&
+    block.text.startsWith("[media removed: request limit.")
+  );
+}
+
+function countImages(blocks: unknown[]): number {
+  return blocks.filter((block) => isBlock(block) && block.type === "image").length;
+}
+
 /**
  * Rebuild native user content from Pi's canonical blocks. Claude Code adds
  * reminders (auto-memory, account context, attachments) to user messages and
  * appends them to tool-result text; none of that is Pi history. Canonical
  * blocks are matched in order to Claude Code's blocks by type, and anything
  * Claude Code added is dropped. Images are the exception: Claude Code may
- * downscale them and add a coordinate note, so its copies are kept.
+ * downscale them and add a coordinate note, so its copies are kept. In a long
+ * session it also removes the oldest images to fit its media limits; those
+ * stay removed along with the note Claude Code leaves in their place.
  */
 function alignCanonicalContent(canonical: unknown[], wire: unknown[], where: string): unknown[] {
   const output: unknown[] = [];
   let cursor = 0;
-  for (const block of canonical) {
+  // Claude Code removes oldest first, so the missing images are the leading ones.
+  let removedImages = Math.max(0, countImages(canonical) - countImages(wire));
+  for (const [blockIndex, block] of canonical.entries()) {
     if (!isBlock(block)) throw new Error(`Claude Code request has an invalid canonical block in ${where}`);
+    // Claude Code drops empty text, such as the text of an image sent without a
+    // caption, so matching it would consume a later block it added instead.
+    if (block.type === "text" && block.text === "") continue;
+    if (block.type === "image" && removedImages > 0) {
+      removedImages -= 1;
+      const note = wire.findIndex((candidate, position) => position >= cursor && isMediaRemovedNote(candidate));
+      if (note >= 0) {
+        const crossesNonText = wire
+          .slice(cursor, note)
+          .some((candidate) => isBlock(candidate) && candidate.type !== "text");
+        const remainingCanonicalText = canonical
+          .slice(blockIndex + 1)
+          .filter((candidate) => isBlock(candidate) && candidate.type === "text" && candidate.text !== "").length;
+        const remainingWireText = wire
+          .slice(note + 1)
+          .filter((candidate) => isBlock(candidate) && candidate.type === "text" && !isMediaRemovedNote(candidate))
+          .length;
+        if (!crossesNonText && remainingWireText >= remainingCanonicalText) {
+          output.push(withoutCacheControl(wire[note]));
+          cursor = note + 1;
+        }
+      }
+      continue;
+    }
     const index = wire.findIndex(
       (candidate, position) =>
         position >= cursor &&
@@ -1304,7 +1405,11 @@ function alignCanonicalContent(canonical: unknown[], wire: unknown[], where: str
 
     if (block.type === "image") {
       output.push(withoutCacheControl(native));
-      if (isImageScaleNote(wire[cursor])) output.push(withoutCacheControl(wire[cursor++]));
+      // Pi writes its own note after images it resized; that note is canonical
+      // and is matched as ordinary text below, not taken as Claude Code's.
+      if (isImageScaleNote(wire[cursor]) && !isImageScaleNote(canonical[blockIndex + 1])) {
+        output.push(withoutCacheControl(wire[cursor++]));
+      }
     } else if (block.type === "tool_result" && Array.isArray(block.content) && Array.isArray(native.content)) {
       output.push({ ...structuredClone(block), content: alignCanonicalContent(block.content, native.content, where) });
     } else {
@@ -1382,6 +1487,71 @@ function normalizeLeadingSystemCache(system: unknown): void {
   }
 }
 
+/** Index after the system messages that follow the first user message. */
+function leadingSystemEnd(messages: NativeRequestMessage[]): number {
+  let end = 1;
+  while (messages[end]?.role === "system") end += 1;
+  return end;
+}
+
+/** The text of the system messages that follow the first user message. */
+function leadingSystemText(messages: NativeRequestMessage[]): string {
+  return messages
+    .slice(1, leadingSystemEnd(messages))
+    .map((message) => contentText(message.content))
+    .join("\n");
+}
+
+const DATE_REMINDER = /^Today's date is \d{4}-\d{2}-\d{2}\.$/u;
+
+/** The text of a block that holds only Claude Code's date reminder. */
+function dateReminderText(block: unknown): string | undefined {
+  const text = isBlock(block) && block.type === "text" && typeof block.text === "string" ? block.text.trim() : "";
+  return DATE_REMINDER.test(text) ? text : undefined;
+}
+
+/**
+ * Drop later system messages that only repeat the leading ones. Claude Code
+ * appends a date reminder after the newest message when it replays a history,
+ * but a warm process does not have it at that position. Kept anywhere past the
+ * leading block, the copy changes the request prefix between turns and the
+ * prompt cache misses.
+ */
+function withoutRepeatedSystemMessages(messages: NativeRequestMessage[]): NativeRequestMessage[] {
+  const leadingEnd = leadingSystemEnd(messages);
+  const leadingText = leadingSystemText(messages);
+  return messages.filter((message, index) => {
+    if (index < leadingEnd || message.role !== "system") return true;
+    const text = contentText(message.content);
+    return !text || !leadingText.includes(text);
+  });
+}
+
+/**
+ * Extract Claude Code's newest date reminder past the leading block so it can
+ * be placed at the very end of the request (after Pi injections and after the
+ * final cache breakpoint). Extracting before `injectNativeSystemMessages` keeps
+ * Pi-authored system injections distinct from Claude Code's housekeeping.
+ */
+function extractTrailingDateReminder(messages: NativeRequestMessage[]): {
+  messages: NativeRequestMessage[];
+  trailingDateReminder?: NativeRequestMessage;
+} {
+  const leadingEnd = leadingSystemEnd(messages);
+  const dates: string[] = [];
+  const output = messages.flatMap((message, index) => {
+    const blocks = typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content;
+    if (index < leadingEnd || message.role !== "system" || !Array.isArray(blocks)) return [message];
+    const rest = blocks.filter((block) => dateReminderText(block) === undefined);
+    dates.push(...blocks.map(dateReminderText).filter((date): date is string => date !== undefined));
+    if (rest.length === blocks.length) return [message];
+    return rest.length ? [{ ...message, content: rest }] : [];
+  });
+  const newest = dates.at(-1);
+  if (!newest || leadingSystemText(messages).includes(newest)) return { messages: output };
+  return { messages: output, trailingDateReminder: { role: "system", content: newest } };
+}
+
 export function rewriteInitialRequest(
   body: Buffer,
   frames: NativeFrame[],
@@ -1394,24 +1564,28 @@ export function rewriteInitialRequest(
   };
   let messages = payload.messages;
   const first = messages?.[0];
-  if (first?.role !== "user" || !Array.isArray(first.content)) {
+  // Claude Code can send the first user message with plain string content —
+  // e.g. when a prompt starts with a slash-like path or pasted image path (#31).
+  if (first?.role !== "user" || (typeof first.content !== "string" && !Array.isArray(first.content))) {
     throw new Error("Claude Code request is missing its initial user message");
   }
   if (messages) restoreCanonicalUserContent(messages, frames);
 
   if (initialSystemMessages?.length && messages) {
-    let systemEnd = 1;
-    while (messages[systemEnd]?.role === "system") systemEnd += 1;
-    messages.splice(1, systemEnd - 1, ...(structuredClone(initialSystemMessages) as NativeRequestMessage[]));
-
-    const initialText = initialSystemMessages
-      .map((message) => contentText((message as NativeRequestMessage).content))
-      .join("\n");
-    while (messages.at(-1)?.role === "system") {
-      const trailingText = contentText(messages.at(-1)?.content);
-      if (!trailingText || !initialText.includes(trailingText)) break;
-      messages.pop();
+    const systemEnd = leadingSystemEnd(messages);
+    const restored = structuredClone(initialSystemMessages) as NativeRequestMessage[];
+    // Historical per-turn effort requires native replay's beta; fallback only restores reminders.
+    if (!nativeSystemInjections) {
+      for (const message of restored) delete message.output_config;
     }
+    messages.splice(1, systemEnd - 1, ...restored);
+  }
+  let trailingDateReminder: NativeRequestMessage | undefined;
+  if (messages) {
+    const extracted = extractTrailingDateReminder(withoutRepeatedSystemMessages(messages));
+    messages = extracted.messages;
+    trailingDateReminder = extracted.trailingDateReminder;
+    payload.messages = messages;
   }
 
   if (nativeSystemInjections) {
@@ -1419,10 +1593,15 @@ export function rewriteInitialRequest(
     payload.messages = messages;
     normalizeLeadingSystemCache(payload.system);
   }
+  if (trailingDateReminder && messages) {
+    messages = [...messages, trailingDateReminder];
+    payload.messages = messages;
+  }
   if (initialSystemMessages?.length || nativeSystemInjections) {
     setReplayCacheBreakpoints(
       messages!,
       countCacheControl(payload.system) + countCacheControl((payload as { tools?: unknown }).tools),
+      trailingDateReminder ? 1 : 0,
     );
   }
 
@@ -1496,7 +1675,13 @@ export class FrameHistoryDigest {
 
   private update(hash: ReturnType<typeof createHash>, index: number, frame: NativeFrame): void {
     if (index > 0) hash.update(",");
-    hash.update(canonicalJson({ type: frame.type, message: frame.message }));
+    // Allowlist: commit() builds its frame without the replay-only `model` tag.
+    hash.update(
+      canonicalJson({
+        type: frame.type,
+        message: { role: frame.message.role, content: frame.message.content },
+      }),
+    );
   }
 
   private finish(hash: ReturnType<typeof createHash>): string {
@@ -1768,6 +1953,8 @@ class ClaudeProcess {
     let nativeError: string | undefined;
     let turnUuid: string | undefined;
     let rateLimit: RateLimitInfo | undefined;
+    let overageRateLimit: RateLimitInfo | undefined;
+    let refusal: NativeRefusalEvent | undefined;
 
     try {
       await input.onStart?.();
@@ -1804,7 +1991,15 @@ class ClaudeProcess {
           result = event;
           break;
         } else if (event.type === "rate_limit_event") {
-          if (event.rate_limit_info && typeof event.rate_limit_info === "object") rateLimit = event.rate_limit_info;
+          if (event.rate_limit_info && typeof event.rate_limit_info === "object") {
+            rateLimit = event.rate_limit_info;
+            if (isUsingUsageCredits(event.rate_limit_info)) overageRateLimit = event.rate_limit_info;
+          }
+        } else if (
+          event.type === "system" &&
+          (event.subtype === "model_refusal_no_fallback" || event.subtype === "model_refusal_fallback")
+        ) {
+          refusal = event;
         } else if (event.type === "stream_event" && !this.relay.used) {
           if (!notifiedResponse) await notifyResponseOnce({ status: 0, headers: {} });
           deliver(event.event);
@@ -1816,6 +2011,14 @@ class ClaudeProcess {
         await notifyResponseOnce({ status: 0, headers: {} });
       }
 
+      // Enforce the usage-credit billing guard before classifying any stream or
+      // server error as retryable, so Pi never retries a turn that already drew
+      // from pay-as-you-go usage credits.
+      const chargedOverage = overageRateLimit ?? (isUsingUsageCredits(rateLimit) ? rateLimit : undefined);
+      if (chargedOverage && !usageCreditsAllowed({ ...process.env, ...input.env })) {
+        throw usageCreditsChargeError(chargedOverage);
+      }
+
       let message: NativeMessage | undefined;
       if (this.relay.used) {
         if (this.relay.status !== 200 || !this.relay.capture.complete || !this.relay.capture.message) {
@@ -1824,6 +2027,12 @@ class ClaudeProcess {
           if (this.relay.denied) detail += `, native retries denied ${this.relay.denied}`;
           const upstreamError = this.relay.errorText();
           if (upstreamError) detail += `, upstream said: ${upstreamError.slice(0, 500)}`;
+          // A rejected plan limit lifts at a known time; say when so retry tooling waits for it.
+          const resetIn =
+            rateLimit?.status === "rejected" && typeof rateLimit.resetsAt === "number"
+              ? Math.ceil(rateLimit.resetsAt - Date.now() / 1000)
+              : 0;
+          if (resetIn > 0) detail += `, retry after ${resetIn}s`;
           // Claude Code's native retries are off, so Pi's retry classifier is the
           // only retry left. Word transient failures so it recognizes them.
           if (this.relay.status === 200 && !this.relay.capture.complete && !upstreamError) {
@@ -1837,8 +2046,13 @@ class ClaudeProcess {
             // The connection to Anthropic failed before any response status.
             throw new Error(`Claude Code upstream connection lost before a response (${detail})`);
           }
-          if (this.relay.status !== undefined && this.relay.status >= 500) {
-            // 5xx such as 529 (overloaded) are transient regardless of the body.
+          const streamErrorType = this.relay.capture.errorType;
+          if (
+            (this.relay.status !== undefined && this.relay.status >= 500) ||
+            (streamErrorType !== undefined && SERVER_STREAM_ERROR_TYPES.has(streamErrorType))
+          ) {
+            // 5xx such as 529 (overloaded) are transient regardless of the body, and so
+            // is the same failure reported as an error event in a 200 stream.
             throw new Error(`Claude Code upstream server error (${detail})`);
           }
           throw new Error(`Incomplete Claude Code upstream response (${detail})`);
@@ -1872,8 +2086,8 @@ class ClaudeProcess {
 
       // The response is already charged at this point, but stopping here keeps
       // Pi's agent loop from issuing more requests against usage credits.
-      if (rateLimit?.isUsingOverage === true && !usageCreditsAllowed({ ...process.env, ...input.env })) {
-        throw usageCreditsChargeError(rateLimit);
+      if (isUsingUsageCredits(rateLimit) && !usageCreditsAllowed({ ...process.env, ...input.env })) {
+        throw usageCreditsChargeError(rateLimit!);
       }
 
       return {
@@ -1889,6 +2103,7 @@ class ClaudeProcess {
         initialSystemMessages:
           input.initialSystemMessages ?? deriveInitialSystemMessages(this.relay.originalRequestBody),
         rateLimit,
+        refusal,
       };
     } finally {
       input.signal?.removeEventListener("abort", abort);

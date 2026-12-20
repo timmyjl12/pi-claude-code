@@ -17,13 +17,21 @@ export interface NativeUsage extends JsonRecord {
   };
 }
 
+export interface RefusalStopDetails extends JsonRecord {
+  type?: string;
+  category?: string | null;
+  explanation?: string | null;
+}
+
 export interface NativeMessage extends JsonRecord {
   id?: string;
+  model?: string;
   role: "assistant";
   content: NativeContentBlock[];
   usage?: NativeUsage;
   stop_reason?: string | null;
   stop_sequence?: string | null;
+  stop_details?: RefusalStopDetails | null;
 }
 
 export type NativeContentBlock =
@@ -37,6 +45,7 @@ export interface NativeFrame {
   message: {
     role: "user" | "assistant";
     content: unknown[];
+    model?: string;
   };
   shouldQuery?: false;
 }
@@ -51,12 +60,25 @@ export interface NativeResult extends JsonRecord {
   modelUsage?: Record<string, unknown>;
 }
 
+export interface NativeRefusalEvent extends JsonRecord {
+  type: "system";
+  subtype: "model_refusal_fallback" | "model_refusal_no_fallback";
+  original_model?: string;
+  fallback_model?: string;
+  request_id?: string | null;
+  api_refusal_category?: string | null;
+  api_refusal_explanation?: string | null;
+  content?: string;
+}
+
 export type NativeOutputEvent =
   | { type: "assistant"; message: NativeMessage; error?: unknown }
   | NativeResult
   | { type: "stream_event"; event: AnthropicStreamEvent }
   | { type: "rate_limit_event"; rate_limit_info?: RateLimitInfo }
-  | { type: "control_response"; response: JsonRecord };
+  | { type: "control_response"; response: JsonRecord }
+  | NativeRefusalEvent
+  | { type: "keep_alive" };
 
 export type AnthropicStreamEvent =
   | { type: "message_start"; message: NativeMessage }
@@ -73,7 +95,12 @@ export type AnthropicStreamEvent =
   | { type: "content_block_stop"; index: number }
   | {
       type: "message_delta";
-      delta: { stop_reason?: string | null; stop_sequence?: string | null; [key: string]: unknown };
+      delta: {
+        stop_reason?: string | null;
+        stop_sequence?: string | null;
+        stop_details?: RefusalStopDetails | null;
+        [key: string]: unknown;
+      };
       usage?: Partial<NativeUsage>;
     }
   | { type: "message_stop" }

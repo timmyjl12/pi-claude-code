@@ -1,7 +1,11 @@
+import { stat } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import {
+  appendAssistantMessageDiagnostic,
   calculateCost,
   collapseSystemMessages,
   createAssistantMessageEventStream,
+  getCurrentSystemMessage,
   getCurrentSystemPrompt,
   getCurrentTools,
   getDeclaredTools,
@@ -19,7 +23,14 @@ import {
 import { describeUsageCreditsRejection } from "./billing.ts";
 import { runClaudeRequest } from "./claude-cli.ts";
 import { nativeModel, supportsNativeToolChanges } from "./model-catalog.ts";
-import type { AnthropicStreamEvent, NativeContentBlock, NativeMessage, NativeUsage } from "./native-types.ts";
+import type {
+  AnthropicStreamEvent,
+  NativeContentBlock,
+  NativeMessage,
+  NativeRefusalEvent,
+  NativeUsage,
+  RefusalStopDetails,
+} from "./native-types.ts";
 import {
   buildExtraBody,
   getInitialSystemMessages,
@@ -61,7 +72,24 @@ function emptyUsage(): AssistantMessage["usage"] {
   };
 }
 
-function mapStopReason(reason: string | null | undefined): {
+function formatRefusalMessage(
+  stopDetails?: RefusalStopDetails | null,
+  refusalEvent?: NativeRefusalEvent,
+): string {
+  const base = "The model refused to complete the request";
+  const category = (stopDetails?.category ?? refusalEvent?.api_refusal_category)?.trim();
+  const explanation = (stopDetails?.explanation ?? refusalEvent?.api_refusal_explanation)?.trim();
+  if (category && explanation) return `${base} (category: ${category}: ${explanation})`;
+  if (category) return `${base} (category: ${category})`;
+  if (explanation) return `${base} (${explanation})`;
+  return base;
+}
+
+function mapStopReason(
+  reason: string | null | undefined,
+  stopDetails?: RefusalStopDetails | null,
+  refusalEvent?: NativeRefusalEvent,
+): {
   stopReason: StopReason;
   errorMessage?: string;
 } {
@@ -76,7 +104,7 @@ function mapStopReason(reason: string | null | undefined): {
     case "tool_use":
       return { stopReason: "toolUse" };
     case "refusal":
-      return { stopReason: "error", errorMessage: "The model refused to complete the request" };
+      return { stopReason: "error", errorMessage: formatRefusalMessage(stopDetails, refusalEvent) };
     case "sensitive":
       return { stopReason: "error", errorMessage: "Provider stopped with: sensitive" };
     default:
@@ -171,6 +199,7 @@ class EventTranslator {
   private readonly nativeToContent = new Map<number, number>();
   private sawContentEvent = false;
   private incompleteToolCall = false;
+  private streamStopDetails?: RefusalStopDetails | null;
 
   constructor(
     private readonly model: Model<any>,
@@ -179,10 +208,17 @@ class EventTranslator {
     private readonly nativeNames?: ReadonlyMap<string, string>,
   ) {}
 
+  get stopDetails(): RefusalStopDetails | null | undefined {
+    return this.streamStopDetails;
+  }
+
   event(event: AnthropicStreamEvent): void {
     switch (event.type) {
       case "message_start":
         if (event.message.id) this.output.responseId = event.message.id;
+        if (event.message.model && event.message.model !== this.model.id) {
+          this.output.responseModel = event.message.model;
+        }
         updateUsage(this.output, this.model, event.message.usage);
         break;
       case "content_block_start":
@@ -195,9 +231,10 @@ class EventTranslator {
         this.stopBlock(event.index);
         break;
       case "message_delta": {
+        if (event.delta.stop_details !== undefined) this.streamStopDetails = event.delta.stop_details;
         if (event.delta.stop_reason) {
           this.output.rawStopReason = event.delta.stop_reason;
-          const mapped = mapStopReason(event.delta.stop_reason);
+          const mapped = mapStopReason(event.delta.stop_reason, event.delta.stop_details ?? this.streamStopDetails);
           this.output.stopReason = mapped.stopReason;
           this.output.errorMessage = mapped.errorMessage;
         }
@@ -214,6 +251,7 @@ class EventTranslator {
     message: NativeMessage,
     usage: NativeUsage,
     initialSystemMessages?: unknown[],
+    refusalEvent?: NativeRefusalEvent,
   ): void {
     this.assertNoOpenToolCalls();
     const authoritative = nativeContent(message.content, this.nativeNames);
@@ -224,9 +262,13 @@ class EventTranslator {
     }
 
     if (message.id) this.output.responseId = message.id;
+    if (message.model && message.model !== this.model.id) {
+      this.output.responseModel = message.model;
+    }
     updateUsage(this.output, this.model, usage);
     this.output.rawStopReason = message.stop_reason ?? undefined;
-    const mapped = mapStopReason(message.stop_reason);
+    const stopDetails = message.stop_details ?? this.streamStopDetails;
+    const mapped = mapStopReason(message.stop_reason, stopDetails, refusalEvent);
     this.output.stopReason = mapped.stopReason;
     this.output.errorMessage = mapped.errorMessage;
     this.output.diagnostics = [
@@ -368,6 +410,39 @@ export function normalizeError(error: unknown): string {
   return message;
 }
 
+const CWD_SECTION = /^<cwd>\r?\n([^\r\n]+)\r?\n<\/cwd>$/u;
+
+interface SessionCwd {
+  cwd: string;
+  rejected?: { cwd: string; reason: "malformed" | "not-absolute" | "not-a-directory" };
+}
+
+/**
+ * Pi passes no cwd to providers, but its structured system prompt carries the
+ * session cwd as the `cwd` section. Read that section by name, not by searching
+ * the rendered prompt, so project instructions or extension sections containing
+ * `<cwd>` text cannot redirect Claude Code.
+ */
+async function resolveSessionCwd(messages: TranscriptContext["messages"]): Promise<SessionCwd> {
+  const section = getCurrentSystemMessage(messages)?.sections?.cwd;
+  if (section == null) return { cwd: process.cwd() };
+  const requested = CWD_SECTION.exec(section)?.[1];
+  if (requested === undefined) {
+    return { cwd: process.cwd(), rejected: { cwd: section, reason: "malformed" } };
+  }
+  if (!isAbsolute(requested)) {
+    return { cwd: process.cwd(), rejected: { cwd: requested, reason: "not-absolute" } };
+  }
+  const isDirectory = await stat(requested).then(
+    (stats) => stats.isDirectory(),
+    () => false,
+  );
+  if (!isDirectory) {
+    return { cwd: process.cwd(), rejected: { cwd: requested, reason: "not-a-directory" } };
+  }
+  return { cwd: requested };
+}
+
 export function streamClaudeCode(
   model: Model<any>,
   sourceContext: TranscriptContext,
@@ -403,10 +478,21 @@ export function streamClaudeCode(
       const frames = prepareFrames(transcript.messages);
       const initialSystemMessages = getInitialSystemMessages(transcript.messages);
       const preparedTools = prepareTools(tools);
+      const sessionCwd = await resolveSessionCwd(transcript.messages);
+      if (sessionCwd.rejected) {
+        appendAssistantMessageDiagnostic(output, {
+          type: "claude-code.session-cwd-fallback",
+          timestamp: Date.now(),
+          details: sessionCwd.rejected as never,
+        });
+      }
+      // Claude Code otherwise caps output at its own default (32k), far below
+      // 128k models' limit, causing high-effort thinking to truncate prematurely.
+      const maxTokens = options?.maxTokens ?? (model.maxTokens > 0 ? model.maxTokens : undefined);
       const extraBody = buildExtraBody(
         model.id,
         nativeTranscript?.requestTools ?? preparedTools.nativeTools,
-        options,
+        maxTokens !== undefined ? { ...options, maxTokens } : options,
       );
       const translator = new EventTranslator(
         model,
@@ -477,7 +563,7 @@ export function streamClaudeCode(
 
       const response = await runClaudeRequest({
         model: requestModel,
-        cwd: process.cwd(),
+        cwd: sessionCwd.cwd,
         frames: requestFrames,
         systemPrompt: requestSystemPrompt,
         manifest: preparedTools.manifest,
@@ -511,8 +597,9 @@ export function streamClaudeCode(
       await providerEventChain;
       if (providerEventError !== undefined) throw providerEventError;
       ensureStarted();
-      translator.finish(response.message, response.usage, response.initialSystemMessages);
+      translator.finish(response.message, response.usage, response.initialSystemMessages, response.refusal);
       output.providerThinkingLevel = options?.reasoning;
+      const effectiveStopDetails = response.message.stop_details ?? translator.stopDetails;
       output.diagnostics = [
         ...(output.diagnostics ?? []),
         {
@@ -526,6 +613,19 @@ export function streamClaudeCode(
                 type: "claude-code.rate-limit",
                 timestamp: Date.now(),
                 details: response.rateLimit as never,
+              },
+            ]
+          : []),
+        ...(response.message.stop_reason === "refusal" || response.refusal || effectiveStopDetails
+          ? [
+              {
+                type: "claude-code.refusal",
+                timestamp: Date.now(),
+                details: {
+                  ...(effectiveStopDetails ? { stopDetails: effectiveStopDetails } : {}),
+                  ...(response.refusal ? { event: response.refusal } : {}),
+                  ...(response.relay.requestId ? { requestId: response.relay.requestId } : {}),
+                } as never,
               },
             ]
           : []),
