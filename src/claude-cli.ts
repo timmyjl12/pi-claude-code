@@ -276,7 +276,7 @@ function statusPayload(stdout: string): Record<string, unknown> | undefined {
 export async function getClaudeStatus(
   envInput: Record<string, string | undefined> = process.env,
   signal?: AbortSignal,
-  timeoutMs = 20_000,
+  timeoutMs = 60_000,
 ): Promise<ClaudeStatus> {
   const env = claudeEnvironment(envInput);
   const command = await resolveClaudeExecutable(env);

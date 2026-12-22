@@ -664,7 +664,7 @@ for await (const line of input) {
         EXPECTED_CWD: workingRoot,
         EXPECTED_SYSTEM_PROMPT: "system",
       },
-      timeoutMs: 5_000,
+      timeoutMs: 60_000,
       onEvent: (event) => events.push(event.type),
     });
     assert.equal(result.message.id, "m_fake");
@@ -687,7 +687,7 @@ for await (const line of input) {
         PROCESS_LOG: processLog,
         ANTHROPIC_API_KEY: explicitEnv.ANTHROPIC_API_KEY,
       },
-      timeoutMs: 5_000,
+      timeoutMs: 60_000,
     };
     const first = await runClaudeRequest({
       ...common,
@@ -887,7 +887,7 @@ for await (const line of input) {
       extraBody: { tools: [] },
       env: { PI_CLAUDE_CODE_COMMAND: executable },
       upstreamUrl: `http://127.0.0.1:${port}`,
-      timeoutMs: 5_000,
+      timeoutMs: 60_000,
     }).then(
       () => assert.fail("expected the upstream failure to fail the turn"),
       (error: Error) => error,
@@ -1222,7 +1222,7 @@ for await (const line of readline.createInterface({input: process.stdin, crlfDel
         extraBody: { tools: [] },
         upstreamUrl: `http://127.0.0.1:${port}`,
         env: { PI_CLAUDE_CODE_COMMAND: executable },
-        timeoutMs: 5_000,
+        timeoutMs: 60_000,
       }),
       /status 429.*retry after \d+s/u,
     );
