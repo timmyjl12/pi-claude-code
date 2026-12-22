@@ -119,7 +119,8 @@ const STRIPPED_REQUEST_HEADERS = new Set([
 ]);
 
 const STRIPPED_RESPONSE_HEADERS = new Set(["connection", "transfer-encoding", "server", "date"]);
-const MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024;
+/** Anthropic's own limit for the Messages API; a conversation with many images passes 16 MB easily. */
+export const MAX_REQUEST_BODY_BYTES = 128 * 1024 * 1024;
 
 /**
  * Per-address connect budget for Node's Happy Eyeballs. The 250 ms default
@@ -148,7 +149,8 @@ const UPSTREAM_HTTP_AGENT = new http.Agent({
 
 class RequestBodyTooLargeError extends Error {
   constructor() {
-    super(`Claude Code request body exceeds ${MAX_REQUEST_BODY_BYTES} bytes`);
+    // Anthropic's error code for this: Pi knows it and compacts the conversation instead of giving up.
+    super(`request_too_large: Claude Code request body exceeds ${MAX_REQUEST_BODY_BYTES} bytes`);
   }
 }
 

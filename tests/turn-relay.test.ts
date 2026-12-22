@@ -1,7 +1,8 @@
+import { isContextOverflow } from "@earendil-works/pi-ai/compat";
 import assert from "node:assert/strict";
 import * as http from "node:http";
 import test from "node:test";
-import { AnthropicCapture, describeFailure, TurnRelay } from "../src/turn-relay.ts";
+import { AnthropicCapture, describeFailure, MAX_REQUEST_BODY_BYTES, TurnRelay } from "../src/turn-relay.ts";
 
 function listen(server: http.Server): Promise<number> {
   return new Promise((resolve) => {
@@ -93,7 +94,32 @@ test("relays one upstream Messages request and captures its SSE response", async
   }
 });
 
-test("rejects declared and chunked bodies above 16 MiB without contacting upstream", async () => {
+test("forwards a 40 MB body, as a conversation with many images makes", async () => {
+  let received = 0;
+  const upstream = http.createServer((request, response) => {
+    request.on("data", (chunk: Buffer) => (received += chunk.length));
+    request.on("end", () => response.writeHead(500).end());
+  });
+  const relay = new TurnRelay(`http://127.0.0.1:${await listen(upstream)}`, 60_000);
+  const body = Buffer.alloc(40 * 1024 * 1024, 120);
+  try {
+    const answer = await fetch(`${await relay.start()}/v1/messages`, { method: "POST", body });
+    assert.equal(answer.status, 500);
+    assert.equal(received, body.length);
+  } finally {
+    await relay.close();
+    await new Promise<void>((resolve) => upstream.close(() => resolve()));
+  }
+});
+
+test("Pi takes a too large request for an overflow, so it compacts", () => {
+  const errorMessage =
+    "Incomplete Claude Code upstream response (status unknown, capture incomplete, relay failure Error: " +
+    `request_too_large: Claude Code request body exceeds ${MAX_REQUEST_BODY_BYTES} bytes)`;
+  assert.equal(isContextOverflow({ stopReason: "error", errorMessage } as never), true);
+});
+
+test("rejects declared and chunked bodies above Anthropic's limit without contacting upstream", async () => {
   let upstreamRequests = 0;
   const upstream = http.createServer((request, response) => {
     upstreamRequests += 1;
@@ -101,7 +127,7 @@ test("rejects declared and chunked bodies above 16 MiB without contacting upstre
   });
   const upstreamPort = await listen(upstream);
   const relay = new TurnRelay(`http://127.0.0.1:${upstreamPort}`, 5_000);
-  const oversized = Buffer.alloc(16 * 1024 * 1024 + 1, 120);
+  const oversized = Buffer.alloc(MAX_REQUEST_BODY_BYTES + 1, 120);
 
   try {
     const baseUrl = await relay.start();
@@ -130,14 +156,14 @@ test("rejects declared and chunked bodies above 16 MiB without contacting upstre
     assert.equal(chunkedStatus, 413);
     await relay.settled();
     assert.equal(upstreamRequests, 0);
-    assert.match(relay.failure ?? "", /exceeds 16777216 bytes/);
+    assert.match(relay.failure ?? "", /request_too_large: .*exceeds 134217728 bytes/);
 
     relay.finishTurn();
     relay.beginTurn();
     const declared = await fetch(target, { method: "POST", body: oversized });
     assert.equal(declared.status, 413);
     const payload = (await declared.json()) as { error?: { message?: string } };
-    assert.match(payload.error?.message ?? "", /exceeds 16777216 bytes/);
+    assert.match(payload.error?.message ?? "", /request_too_large: .*exceeds 134217728 bytes/);
     await relay.settled();
     assert.equal(upstreamRequests, 0);
     assert.equal(relay.originalRequestBody, undefined);
