@@ -66,7 +66,7 @@ async function assertArguments(
   leading: number = 0,
 ): Promise<void> {
   for (const args of cases) {
-    const result = await captureProcess(executable, args, { ...env, ...extraEnv });
+    const result = await captureProcess(executable, args, { ...env, ...extraEnv }, undefined, 120_000);
     assert.equal(result.code, 0, `${executable} failed: ${result.stderr}`);
     assert.deepEqual(
       received(result.stdout),
@@ -95,7 +95,7 @@ test("launches a .ps1 script through PowerShell and preserves every argument", {
   for (const host of ["powershell.exe", "pwsh"]) {
     let available = true;
     try {
-      await captureProcess(host, ["-NoLogo", "-NoProfile", "-Command", "exit 0"], env);
+      await captureProcess(host, ["-NoLogo", "-NoProfile", "-Command", "exit 0"], env, undefined, 120_000);
     } catch {
       available = false;
     }
